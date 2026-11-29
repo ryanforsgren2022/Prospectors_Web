@@ -48,12 +48,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             -quiet build
       - name: Launch in iOS Simulator
+        timeout-minutes: 8
         run: |
           APP_PATH="$RUNNER_TEMP/ios-derived-data/Build/Products/Debug-iphonesimulator/App.app"
+          xcodebuild -version
+          xcrun simctl list devices available
           DEVICE_ID=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone")) | select(.isAvailable == true)] | first | .udid')
           test -n "$DEVICE_ID" && test "$DEVICE_ID" != null
-          xcrun simctl boot "$DEVICE_ID"
-          xcrun simctl bootstatus "$DEVICE_ID" -b
+          echo "Testing on simulator $DEVICE_ID"
+          python3 -c 'import subprocess,sys; subprocess.run(sys.argv[1:], timeout=90, check=True)' xcrun simctl boot "$DEVICE_ID"
+          python3 -c 'import subprocess,sys; subprocess.run(sys.argv[1:], timeout=300, check=True)' xcrun simctl bootstatus "$DEVICE_ID" -b
           xcrun simctl install "$DEVICE_ID" "$APP_PATH"
           xcrun simctl launch "$DEVICE_ID" com.americanexplorationmaps.prospectors
           sleep 10
