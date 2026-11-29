@@ -67,6 +67,16 @@
 
 **Status:** Historical incident documented. No claim is made here that every later release followed these controls.
 
+## 7. Mobile app ownership mismatch
+
+**Context:** Initial Capacitor packaging on the `mobile-app` branch used the Prospectors map as the entire downloadable application.
+
+**Architectural discrepancy:** The intended production iOS and Android applications belong to the American Exploration Maps platform, with Prospectors as one exploration module. The initial package could compile and launch in a simulator but did not establish an AEM-wide shell or future module path. Native authentication and API compatibility were also not verified.
+
+**Remediation:** Created a shared AEM Core module catalog and separate private iOS and Android repositories, preserving the original branch, native history, and simulator evidence. Stopped the old branch's automatic iOS packaging workflow. The AEM Hub and existing map backend remain the service owners.
+
+**Status:** Repository migration and shared foundation implemented November 29, 2026. Platform CI, native authentication, module interaction, signing, and store release require verification before production claims.
+
 ---
 
 ## Testing methods demonstrated
