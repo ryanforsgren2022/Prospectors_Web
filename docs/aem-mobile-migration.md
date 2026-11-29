@@ -26,7 +26,7 @@ Private Core checkout in each CI pipeline uses a read-only deploy key stored as 
 
 ## Hub repository naming correction
 
-The existing private GitHub repository was renamed from `American_Exploration_Maps_Hub` to `Hub_Web`. GitHub repository ID `1458270827`, `main` and `mobile-architecture` branches, and permissions were preserved. The existing Vercel project `american-exploration-maps-hub` (`prj_GhuManW4S2Az1XtuKD9GGXBmsHRR`) was reconnected to the renamed repository while retaining its project ID and `main` production branch. The production domain remained operational. No other repository was renamed.
+The existing private GitHub repository was renamed from `American_Exploration_Maps_Hub` through `AEM_Hub_Web` to `Hub_Web`. GitHub repository ID `1458270827`, `main` and `mobile-architecture` branches, and permissions were preserved. The existing Vercel project `american-exploration-maps-hub` (`prj_GhuManW4S2Az1XtuKD9GGXBmsHRR`) was reconnected to the renamed repository while retaining its project ID and `main` production branch. The production domain remained operational. The later web and legacy renames are listed below.
 
 ## Repository names after second correction
 
