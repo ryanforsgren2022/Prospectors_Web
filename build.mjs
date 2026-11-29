@@ -1,14 +1,23 @@
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { minify } from 'terser';
 import sharp from 'sharp';
 
 const BETA_PATH = 'beta-404b87eaa6a7b90cc88f57111d565a25';
+const target = process.argv[2];
+if (target && !['android', 'ios'].includes(target)) throw new Error(`Unknown build target: ${target}`);
 const publicDirectory = join(process.cwd(), 'public');
-const betaDirectory = join(publicDirectory, BETA_PATH);
+const betaDirectory = target
+  ? join(process.cwd(), `${target}-dist`)
+  : join(publicDirectory, BETA_PATH);
 
+if (target) {
+  // Seed the native bundle with the same static assets used by the web app.
+  rmSync(betaDirectory, { recursive: true, force: true });
+  cpSync(join(publicDirectory, BETA_PATH), betaDirectory, { recursive: true });
+}
 mkdirSync(betaDirectory, { recursive: true });
 
 const sourceDist = join(process.cwd(), 'source-dist');
@@ -79,6 +88,7 @@ const documentSource = readFileSync(join(sourceDist, 'index.html'), 'utf8')
 
 writeFileSync(join(betaDirectory, 'index.html'), documentSource);
 
+if (!target) {
 const notFoundPath = join(publicDirectory, 'index.html');
 if (!existsSync(notFoundPath)) {
   writeFileSync(
@@ -90,4 +100,5 @@ if (!existsSync(notFoundPath)) {
 const robotsPath = join(publicDirectory, 'robots.txt');
 if (!existsSync(robotsPath)) {
   writeFileSync(robotsPath, 'User-agent: *\nDisallow: /\n', { flag: 'wx' });
+}
 }
