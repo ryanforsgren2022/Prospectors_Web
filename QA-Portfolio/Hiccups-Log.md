@@ -75,7 +75,7 @@
 
 **Remediation:** Created a shared AEM Core module catalog and separate private iOS and Android repositories, preserving the original branch, native history, and simulator evidence. Stopped the old branch's automatic iOS packaging workflow. The AEM Hub and existing map backend remain the service owners.
 
-**Status:** Repository migration and shared foundation implemented November 29, 2026. Platform CI, native authentication, module interaction, signing, and store release require verification before production claims.
+**Status:** Repository migration and shared foundation implemented November 29, 2026. The new iOS simulator build and launch check passed, and the Android debug APK build passed. Native authentication, module interaction, signing, and store release remain unverified.
 
 ---
 
