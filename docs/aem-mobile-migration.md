@@ -4,7 +4,7 @@
 
 | Repository | Responsibility |
 | --- | --- |
-| `American_Exploration_Maps_Hub` | Existing web hub, authentication, session and profile APIs. Production website remains on its existing branch. |
+| `AEM_Hub_Web` | Existing web hub, authentication, session and profile APIs. Production website remains on its existing branch. |
 | `American_Exploration_Maps_Core` | Shared mobile shell, module catalog, web asset assembly and application version. |
 | `American_Exploration_Maps_iOS` | Private iOS native project and independent macOS build pipeline. |
 | `American_Exploration_Maps_Android` | Private Android native project and independent APK pipeline. |
@@ -23,3 +23,7 @@ AEM Hub continues to own account and profile services. Prospectors continues to 
 The current Core shell packages the Prospectors map assets and links to the existing AEM Hub account page. Native authentication, browser-origin API calls, module navigation, and complete map functionality still require interactive testing. The new app identity `com.americanexplorationmaps.app` is proposed and must be confirmed before Apple or Google store registration. The iOS build is unsigned; the Android build is a debug build. Store signing and distribution remain separate work.
 
 Private Core checkout in each CI pipeline uses a read-only deploy key stored as a repository secret. The Core-to-Prospectors submodule is public. The deploy key does not grant write access to Core.
+
+## Hub repository naming correction
+
+The existing private GitHub repository was renamed from `American_Exploration_Maps_Hub` to `AEM_Hub_Web`. GitHub repository ID `1458270827`, `main` and `mobile-architecture` branches, and permissions were preserved. The existing Vercel project `american-exploration-maps-hub` (`prj_GhuManW4S2Az1XtuKD9GGXBmsHRR`) was reconnected to the renamed repository while retaining its project ID and `main` production branch. The production domain remained operational. No other repository was renamed.
