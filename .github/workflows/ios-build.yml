@@ -47,8 +47,25 @@ jobs:
             CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
             CODE_SIGNING_ALLOWED=NO \
             -quiet build
+      - name: Launch in iOS Simulator
+        run: |
+          APP_PATH="$RUNNER_TEMP/ios-derived-data/Build/Products/Debug-iphonesimulator/App.app"
+          DEVICE_ID=$(xcrun simctl list devices available --json | jq -r '[.devices[][] | select(.name | startswith("iPhone")) | select(.isAvailable == true)] | first | .udid')
+          test -n "$DEVICE_ID" && test "$DEVICE_ID" != null
+          xcrun simctl boot "$DEVICE_ID"
+          xcrun simctl bootstatus "$DEVICE_ID" -b
+          xcrun simctl install "$DEVICE_ID" "$APP_PATH"
+          xcrun simctl launch "$DEVICE_ID" com.americanexplorationmaps.prospectors
+          sleep 10
+          xcrun simctl io "$DEVICE_ID" screenshot "$RUNNER_TEMP/Prospectors-iOS-launch.png"
       - name: Package simulator app
         run: ditto -c -k --sequesterRsrc --keepParent "$RUNNER_TEMP/ios-derived-data/Build/Products/Debug-iphonesimulator/App.app" "$RUNNER_TEMP/Prospectors-iOS-Simulator.zip"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Prospectors-iOS-launch-screenshot
+          path: ${{ runner.temp }}/Prospectors-iOS-launch.png
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: Prospectors-iOS-Simulator
