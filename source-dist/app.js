@@ -1476,10 +1476,38 @@ map.once('style.load', () => {
   map.once('load', startRoads);
 });
 
-map.addControl(new maplibregl.GeolocateControl({
+const gpsControl = new maplibregl.GeolocateControl({
   positionOptions: { enableHighAccuracy: true, timeout: 15000 },
+  fitBoundsOptions: { maxZoom: 12 },
   showAccuracyCircle: false
-}), 'top-right');
+});
+
+map.addControl(gpsControl, 'top-right');
+
+let startupLocationPending = true;
+
+map.on('movestart', (event) => {
+  if (event.originalEvent) startupLocationPending = false;
+});
+
+gpsControl.on('geolocate', () => {
+  startupLocationPending = false;
+});
+
+if (navigator.geolocation) {
+  navigator.geolocation.getCurrentPosition(
+    (position) => {
+      if (!startupLocationPending) return;
+      startupLocationPending = false;
+      map.jumpTo({
+        center: [position.coords.longitude, position.coords.latitude],
+        zoom: 4.5
+      });
+    },
+    () => { startupLocationPending = false; },
+    { enableHighAccuracy: false, timeout: 10000 }
+  );
+}
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
 map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
 document.querySelector('#resetMapBearing').addEventListener('click', () => map.resetNorthPitch());
