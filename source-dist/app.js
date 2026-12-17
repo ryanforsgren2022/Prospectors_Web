@@ -556,7 +556,7 @@ function surfaceManagementWithOverview(stateCode, state, dataset) {
  * mounted for the lifetime of the map; state boundaries never select, clip,
  * filter, or replace road data.
  */
-const CONTINUOUS_ROADS_URL = 'https://data.americanexplorationmaps.com/shared/roads/western-roads-z4-filtered-20261030.pmtiles';
+const CONTINUOUS_ROADS_URL = 'https://data.americanexplorationmaps.com/roads/western-roads-v2.0.pmtiles';
 authenticatedArchive(CONTINUOUS_ROADS_URL);
 
 // AEM_ROAD_PAN_PERFORMANCE_V1
