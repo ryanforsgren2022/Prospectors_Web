@@ -392,7 +392,7 @@ function aemInstallRouteFinder(map, panel, searchOptions, getSavedPins) {
   renderPoints();
   radius.addEventListener('change', () => { customWrap.hidden = radius.value !== 'custom'; });
   async function post(path, payload, signal) {
-    const response = await fetch(`${AEM_ROUTE_API}/${path}`, {
+    const response = await aemDataFetch(`${AEM_ROUTE_API}/${path}`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload), signal
     });

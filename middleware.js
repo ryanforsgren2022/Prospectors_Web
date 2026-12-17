@@ -1,4 +1,5 @@
 import { next, rewrite } from '@vercel/functions';
+import { mapForPath } from './lib/map-access.js';
 
 function redirect(location, status = 302) {
   return new Response(null, {
@@ -14,6 +15,7 @@ const BETA_PATH =
 
 const ACCESS_COOKIE =
   '__Secure-prospectors_access';
+const DATA_ACCESS_COOKIE = '__Secure-aem_data_access';
 
 function getCookie(request, name) {
   const header = request.headers.get('cookie') || '';
@@ -57,7 +59,7 @@ function decodePayload(value) {
   return JSON.parse(text);
 }
 
-async function verifyAccessCookie(value) {
+export async function verifyAccessCookie(value, expectedMap) {
   try {
     const secret =
       process.env.ACCESS_COOKIE_SECRET;
@@ -99,7 +101,7 @@ async function verifyAccessCookie(value) {
 
     const data = decodePayload(payload);
 
-    if (data.map !== 'prospectors') {
+    if (data.map !== expectedMap) {
       return false;
     }
 
@@ -116,6 +118,28 @@ async function verifyAccessCookie(value) {
 
     return true;
 
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyDataAccessCookie(value) {
+  try {
+    const secret = process.env.DATA_ACCESS_SECRET;
+    if (!secret || !value) return false;
+    const pieces = value.split('.');
+    if (pieces.length !== 2) return false;
+    const [payload, signature] = pieces;
+    const key = await crypto.subtle.importKey(
+      'raw', new TextEncoder().encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']
+    );
+    if (!await crypto.subtle.verify('HMAC', key, base64UrlToBytes(signature), new TextEncoder().encode(payload))) return false;
+    const data = decodePayload(payload);
+    return Boolean(data.userId) &&
+      Array.isArray(data.maps) &&
+      Number.isFinite(data.expires) &&
+      data.expires > Math.floor(Date.now() / 1000);
   } catch {
     return false;
   }
@@ -172,6 +196,13 @@ export default async function middleware(request) {
     prospectorsHost &&
     pathname === '/';
 
+  const midwestRequest =
+    prospectorsHost &&
+    (pathname === '/midwest' || pathname.startsWith('/midwest/'));
+
+  const protectedDataRequest =
+    prospectorsHost && pathname.startsWith('/api/map/');
+
   const betaRequest =
     pathname === BETA_PATH ||
     pathname.startsWith(BETA_PATH + '/');
@@ -189,6 +220,8 @@ export default async function middleware(request) {
 
   if (
     !cleanProspectorsRoot &&
+    !midwestRequest &&
+    !protectedDataRequest &&
     !betaRequest &&
     !cleanMapAsset
   ) {
@@ -207,14 +240,29 @@ export default async function middleware(request) {
 
   const authorized =
     previewBypass ||
-    await verifyAccessCookie(accessToken);
+    await verifyAccessCookie(accessToken, mapForPath(pathname));
+  const dataAuthorized = await verifyDataAccessCookie(getCookie(request, DATA_ACCESS_COOKIE));
+
+  if (midwestRequest) {
+    if (!authorized || !dataAuthorized) {
+      const authUrl = new URL('/api/auth/authorize', request.url);
+      authUrl.searchParams.set('return', pathname + url.search);
+      return redirect(authUrl.toString(), 302);
+    }
+    return next();
+  }
+
+  if (protectedDataRequest) {
+    if (!authorized || !dataAuthorized) return new Response('Sign-in required', { status: 401 });
+    return next();
+  }
 
   /*
    * A request to the clean Prospectors root first
    * obtains/refreshes map authorization.
    */
   if (cleanProspectorsRoot) {
-    if (!authorized) {
+    if (!authorized || !dataAuthorized) {
       const authUrl = new URL(
         '/api/auth/authorize',
         request.url
@@ -255,7 +303,7 @@ export default async function middleware(request) {
    * serves the existing file from BETA_PATH.
    */
   if (cleanMapAsset) {
-    if (!authorized) {
+    if (!authorized || !dataAuthorized) {
       return loginRedirect(
         request,
         pathname + url.search
@@ -277,7 +325,7 @@ export default async function middleware(request) {
    * Direct access to the old beta path remains
    * available as our fallback, but it is protected.
    */
-  if (!authorized) {
+  if (!authorized || !dataAuthorized) {
     return loginRedirect(
       request,
       pathname + url.search
@@ -290,6 +338,9 @@ export default async function middleware(request) {
 export const config = {
   matcher: [
     '/',
+    '/midwest',
+    '/midwest/:path*',
+    '/api/map/:path*',
     '/data/:path*',
     '/vendor/:path*',
     '/images/:path*',

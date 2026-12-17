@@ -90,9 +90,9 @@ async function aemOpenResearchV2(lngLat, selectedFeature = null) {
     recordUrl.searchParams.set('kind', kind);
   }
   const checks = await Promise.allSettled([
-    fetch(url).then(response => { if (!response.ok) throw new Error('Location research is temporarily unavailable.'); return response.json(); }),
+    aemDataFetch(url).then(response => { if (!response.ok) throw new Error('Location research is temporarily unavailable.'); return response.json(); }),
     countyAtPoint(lngLat),
-    fetchRecord ? fetch(recordUrl).then(response => { if (!response.ok) throw new Error(); return response.json(); }) : null
+    fetchRecord ? aemDataFetch(recordUrl).then(response => { if (!response.ok) throw new Error(); return response.json(); }) : null
   ]);
   if (request !== researchLocationRequest) return;
   const data = checks[0].status === 'fulfilled' ? checks[0].value : null;

@@ -4,6 +4,8 @@ import {
   readCookie,
   hashToken,
   clearSessionCookie,
+  clearAccessCookie,
+  clearDataAccessCookie,
   jsonResponse
 } from '../../lib/auth.js';
 
@@ -34,7 +36,7 @@ export default async function handler(req, res) {
       `;
     }
 
-    res.setHeader('Set-Cookie', clearSessionCookie());
+    res.setHeader('Set-Cookie', [clearSessionCookie(), clearAccessCookie(), clearDataAccessCookie()]);
 
     return jsonResponse(res, 200, {
       ok: true
@@ -45,7 +47,7 @@ export default async function handler(req, res) {
 
     // Clear the browser cookie even if database revocation
     // encounters a temporary problem.
-    res.setHeader('Set-Cookie', clearSessionCookie());
+    res.setHeader('Set-Cookie', [clearSessionCookie(), clearAccessCookie(), clearDataAccessCookie()]);
 
     return jsonResponse(res, 200, {
       ok: true

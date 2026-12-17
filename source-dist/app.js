@@ -49,6 +49,7 @@ const managedAccessFilter = ['any',
 // AEM_UNIFIED_WESTERN_ROADS_V1: single PMTiles source across 11 contiguous states.
 const WESTERN_OVERVIEW_MIN_ZOOM = 2;
 const WESTERN_OVERVIEW_END_ZOOM = 4;
+const STATE_BOUNDARY_MIN_ZOOM = 2;
 const HD_IMAGERY_MAP_ZOOM = 10.5;
 const SATELLITE_TILE_SIZE = 256;
 const SATELLITE_MAX_TILE_ZOOM = 19;
@@ -499,6 +500,21 @@ if (TRACE_LAYERS) {
 const pmtilesProtocol = new pmtiles.Protocol();
 maplibregl.addProtocol('pmtiles', pmtilesProtocol.tile);
 
+function aemDataFetch(input, options = {}) {
+  const url = new URL(input, window.location.href);
+  const protectedOrigin = ['https://tiles.americanexplorationmaps.com', 'https://data.americanexplorationmaps.com'].includes(url.origin);
+  return fetch(input, protectedOrigin ? { ...options, credentials: 'include' } : options);
+}
+
+function authenticatedArchive(url) {
+  let archive = pmtilesProtocol.get(url);
+  if (!archive) {
+    archive = new pmtiles.PMTiles(new pmtiles.FetchSource(url, new Headers(), 'include'));
+    pmtilesProtocol.add(archive);
+  }
+  return archive;
+}
+
 const surfaceManagementSources = new Map();
 maplibregl.addProtocol('aem-surface', async ({ url }, controller) => {
   const coordinate = new URL(url);
@@ -513,7 +529,7 @@ maplibregl.addProtocol('aem-surface', async ({ url }, controller) => {
   const tileUrl = z < dataset.minzoom
     ? `/api/map/surface-overview?state=${state}&z=${z}&x=${x}&y=${y}`
     : dataset.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y);
-  const response = await fetch(tileUrl, { signal: controller.signal });
+  const response = await aemDataFetch(tileUrl, { signal: controller.signal });
   if (response.status === 404 || response.status === 204) return { data: new ArrayBuffer(0) };
   if (!response.ok) throw new Error(`Surface Management tile returned ${response.status}`);
   return { data: await response.arrayBuffer() };
@@ -523,7 +539,7 @@ function surfaceManagementWithOverview(stateCode, state, dataset) {
   if (dataset.minzoom <= SURFACE_MANAGEMENT_MIN_ZOOM) return dataset;
 
   const archiveUrl = dataset.url?.startsWith('pmtiles://') ? dataset.url.slice('pmtiles://'.length) : null;
-  const archive = archiveUrl ? pmtilesProtocol.get(archiveUrl) || new pmtiles.PMTiles(archiveUrl) : null;
+  const archive = archiveUrl ? authenticatedArchive(archiveUrl) : null;
   surfaceManagementSources.set(stateCode, { dataset, archive });
   return {
     ...dataset,
@@ -540,7 +556,8 @@ function surfaceManagementWithOverview(stateCode, state, dataset) {
  * mounted for the lifetime of the map; state boundaries never select, clip,
  * filter, or replace road data.
  */
-const CONTINUOUS_ROADS_URL = 'https://data.americanexplorationmaps.com/prospectors/western-roads-z4-filtered-20261030.pmtiles';
+const CONTINUOUS_ROADS_URL = 'https://data.americanexplorationmaps.com/shared/roads/western-roads-z4-filtered-20261030.pmtiles';
+authenticatedArchive(CONTINUOUS_ROADS_URL);
 
 // AEM_ROAD_PAN_PERFORMANCE_V1
 // Two decoding workers on capable desktop devices.
@@ -567,6 +584,7 @@ const map = new maplibregl.Map({
   container: 'map',
   center: [-111.40, 33.40],
   zoom: 4.5,
+  minZoom: 2.1,
   pitch: 0,
   bearing: 0,
   maxZoom: DEVICE.mapMaxZoom,
@@ -577,6 +595,12 @@ const map = new maplibregl.Map({
   cancelPendingTileRequestsWhileZooming: true,
   maxTileCacheZoomLevels: 4,
   attributionControl: false,
+  transformRequest: (url) => {
+    const origin = new URL(url, window.location.href).origin;
+    return ['https://tiles.americanexplorationmaps.com', 'https://data.americanexplorationmaps.com'].includes(origin)
+      ? { url, credentials: 'include' }
+      : { url };
+  },
   style: {
     version: 8,
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
@@ -660,7 +684,7 @@ roads: {
         }
       },
 
-      { id: 'state-boundary-line', type: 'line', source: 'prospector-template', 'source-layer': 'boundary', minzoom: 4, layout: { visibility:'visible', 'line-join':'round', 'line-cap':'round' }, paint: { 'line-color':'rgba(8,10,9,.96)', 'line-width':['interpolate',['linear'],['zoom'],4,1.7,8,2.35,12,3.25,16,4.1], 'line-blur':.15 } },
+      { id: 'state-boundary-line', type: 'line', source: 'prospector-template', 'source-layer': 'boundary', minzoom: STATE_BOUNDARY_MIN_ZOOM, layout: { visibility:'visible', 'line-join':'round', 'line-cap':'round' }, paint: { 'line-color':'rgba(8,10,9,.96)', 'line-width':['interpolate',['linear'],['zoom'],4,1.7,8,2.35,12,3.25,16,4.1], 'line-blur':.15 } },
       { id: 'state-boundary-overview', type: 'line', source: 'western-overview', 'source-layer': 'boundary',
         minzoom: WESTERN_OVERVIEW_MIN_ZOOM, maxzoom: WESTERN_OVERVIEW_END_ZOOM,
         layout: { 'line-join': 'round', 'line-cap': 'round' },
@@ -2301,7 +2325,7 @@ async function aemSearchApi(state, type, params) {
     }
   }
 
-  const response = await fetch(url);
+  const response = await aemDataFetch(url);
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const detail = typeof data?.detail === 'string' ? data.detail : '';
@@ -2451,7 +2475,7 @@ installAemUnifiedSearch({
   form: mapSearchForm, input: mapSearchInput, status: setSearchStatus, map,
   stateSelect: document.querySelector('#aemSearchScope'), countyInput: document.querySelector('#aemSearchCounty'),
   parseState: aemParseStateSearch, findClaimBySerial,
-  parseCoordinates, parsePlss, geocode: searchAddress, fetch: window.fetch.bind(window),
+  parseCoordinates, parsePlss, geocode: searchAddress, fetch: aemDataFetch,
   navigate: async (feature, isCurrent) => {
     if (!isCurrent()) return;
     const point = searchPinPoint(feature.geometry);
@@ -2590,7 +2614,7 @@ let stateDiscoveryPromise = null;
 
 function loadStateDiscovery(refresh = false) {
   if (!stateDiscoveryPromise || refresh) {
-    const request = fetch(
+    const request = aemDataFetch(
       'https://tiles.americanexplorationmaps.com/api/states/discover-v2',
       { cache: 'no-store' }
     ).then(async (response) => {
@@ -2737,7 +2761,7 @@ async function prepareProspectorDatasets(stateCode, incoming) {
   if (!WESTERN_PROSPECTOR_STATES.has(stateCode)) return datasets;
   const url = `${PROSPECTOR_R2_BASE_URL}${stateCode}/historic-mines.pmtiles`;
   try {
-    const archive = new pmtiles.PMTiles(url);
+    const archive = authenticatedArchive(url);
     const [header, metadata] = await Promise.all([archive.getHeader(), archive.getMetadata()]);
     const layers = metadata.vector_layers || [];
     const discoveredLayer =
@@ -2829,6 +2853,7 @@ function addProspectorSource(
     if (dataset[key] !== undefined) source[key] = dataset[key];
   }
 
+  if (source.url?.startsWith('pmtiles://')) authenticatedArchive(source.url.slice('pmtiles://'.length));
   map.addSource(id, {
     ...source,
     ...extra
@@ -3354,7 +3379,7 @@ function prospectorGroupShouldRender(
   }
 
   if (group === 'boundary') {
-    return map.getZoom() >= WESTERN_OVERVIEW_END_ZOOM;
+    return map.getZoom() >= STATE_BOUNDARY_MIN_ZOOM;
   }
 
   // Show mine clusters as soon as the map starts; do not depend on unrelated
@@ -3684,6 +3709,7 @@ function aemVMSourceDefinition(item) {
     typeof item.url === 'string' &&
     item.url.startsWith('pmtiles://' + prefix)
   ) {
+    authenticatedArchive(item.url.slice('pmtiles://'.length));
     source.url = item.url;
     return source;
   }

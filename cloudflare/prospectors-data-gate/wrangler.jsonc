@@ -1,0 +1,13 @@
+{
+  "name": "prospectors-data-gate",
+  "main": "src/index.js",
+  "account_id": "9e50779ae5cd59dc9bb589157b71bf6a",
+  "compatibility_date": "2026-12-16",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "data.americanexplorationmaps.com/prospectors/*", "zone_name": "americanexplorationmaps.com" },
+    { "pattern": "data.americanexplorationmaps.com/shared/*", "zone_name": "americanexplorationmaps.com" },
+    { "pattern": "tiles.americanexplorationmaps.com/*", "zone_name": "americanexplorationmaps.com" }
+  ]
+}

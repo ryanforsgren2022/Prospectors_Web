@@ -1,16 +1,18 @@
 import { createHmac } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
+import { MIDWEST_MAP, WESTERN_MAP, mapForPath } from '../../lib/map-access.js';
 
 import {
   SESSION_COOKIE,
-  ACCESS_COOKIE,
   readCookie,
   hashToken,
   createAccessPayload,
   accessCookie,
   clearAccessCookie,
+  clearDataAccessCookie,
+  createDataAccessPayload,
+  dataAccessCookie,
   clearSessionCookie,
-  mapSubscriptionsRequired
 } from '../../lib/auth.js';
 
 function safeReturnPath(value) {
@@ -77,6 +79,7 @@ export default async function handler(req, res) {
 
   const returnPath =
     safeReturnPath(req.query?.return || '/');
+  const requestedMap = mapForPath(returnPath);
 
   const sessionToken =
     readCookie(
@@ -88,7 +91,7 @@ export default async function handler(req, res) {
     redirect(
       res,
       hubLoginUrl(returnPath),
-      [clearAccessCookie()]
+      [clearAccessCookie(), clearDataAccessCookie()]
     );
     return;
   }
@@ -99,8 +102,9 @@ export default async function handler(req, res) {
 
   const accessSecret =
     process.env.ACCESS_COOKIE_SECRET;
+  const dataSecret = process.env.DATA_ACCESS_SECRET;
 
-  if (!databaseUrl || !accessSecret) {
+  if (!databaseUrl || !accessSecret || !dataSecret) {
     res.statusCode = 500;
     res.end('Authentication configuration unavailable');
     return;
@@ -124,7 +128,7 @@ export default async function handler(req, res) {
         ON u.id = s.user_id
       LEFT JOIN map_entitlements e
         ON e.user_id = s.user_id
-       AND e.map_slug = 'prospectors'
+       AND e.map_slug = ${requestedMap}
       WHERE s.token_hash = ${tokenHash}
       LIMIT 1
     `;
@@ -144,7 +148,8 @@ export default async function handler(req, res) {
         hubLoginUrl(returnPath),
         [
           clearSessionCookie(),
-          clearAccessCookie()
+          clearAccessCookie(),
+          clearDataAccessCookie()
         ]
       );
       return;
@@ -158,23 +163,35 @@ export default async function handler(req, res) {
         new Date(row.entitlement_expires_at) > now
       );
 
-    if (mapSubscriptionsRequired() && !validEntitlement) {
+    if (requestedMap === MIDWEST_MAP && !validEntitlement) {
       res.statusCode = 403;
       res.setHeader(
         'Set-Cookie',
-        clearAccessCookie()
+        [clearAccessCookie(), clearDataAccessCookie()]
       );
-      res.end('Prospectors access is not active.');
+      res.end('Access to this map is not active.');
       return;
     }
 
     const accessPayload =
-      encode(createAccessPayload(row.user_id));
+      encode(createAccessPayload(row.user_id, requestedMap));
 
     const accessToken =
       accessPayload +
       '.' +
       sign(accessPayload, accessSecret);
+
+    const activeRows = await sql`
+      SELECT map_slug FROM map_entitlements
+      WHERE user_id = ${row.user_id}
+        AND status = 'active'
+        AND starts_at <= NOW()
+        AND (expires_at IS NULL OR expires_at > NOW())
+    `;
+    const maps = activeRows.map(item => item.map_slug);
+    maps.push(WESTERN_MAP);
+    const dataPayload = encode(createDataAccessPayload(row.user_id, maps));
+    const dataToken = dataPayload + '.' + sign(dataPayload, dataSecret);
 
     await sql`
       UPDATE sessions
@@ -185,7 +202,7 @@ export default async function handler(req, res) {
     redirect(
       res,
       returnPath,
-      [accessCookie(accessToken)]
+      [accessCookie(accessToken), dataAccessCookie(dataToken)]
     );
 
   } catch (error) {

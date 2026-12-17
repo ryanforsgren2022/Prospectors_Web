@@ -1,22 +1,31 @@
 import { classifyRings, VectorTile } from '@mapbox/vector-tile';
 import geojsonvt from 'geojson-vt';
 import { PbfReader } from 'pbf';
-import { PMTiles } from 'pmtiles';
+import { PMTiles, FetchSource } from 'pmtiles';
 import polygonClipping from 'polygon-clipping';
 import vtpbf from 'vt-pbf';
 
 const origin = 'https://tiles.americanexplorationmaps.com';
 const states = new Set(['az', 'ca', 'co', 'id', 'mt', 'nm', 'nv', 'or', 'ut', 'wa', 'wy']);
-const archives = new Map();
 const extent = 4096;
 const clip = [[[0, 0], [extent, 0], [extent, extent], [0, extent], [0, 0]]];
 let discovery;
 let expires = 0;
 
-function getStates() {
+function dataCookie(req) {
+  const value = (req.headers.cookie || '').split(';').map(part => part.trim())
+    .find(part => part.startsWith('__Secure-aem_data_access='));
+  return value || '';
+}
+
+function authorizedHeaders(req) {
+  return { Cookie: dataCookie(req) };
+}
+
+function getStates(req) {
   if (!discovery || Date.now() >= expires) {
     expires = Date.now() + 300000;
-    discovery = fetch(`${origin}/api/states/discover-v2`).then(response => {
+    discovery = fetch(`${origin}/api/states/discover-v2`, { headers: authorizedHeaders(req) }).then(response => {
       if (!response.ok) throw new Error('State discovery unavailable');
       return response.json();
     }).then(data => data.states).catch(error => {
@@ -34,24 +43,24 @@ function tileBounds(z, x, y) {
   return [lng(x), lat(y + 1), lng(x + 1), lat(y)];
 }
 
-async function childTile(dataset, z, x, y) {
+async function childTile(dataset, z, x, y, req) {
   if (dataset.url?.startsWith('pmtiles://')) {
     const url = new URL(dataset.url.slice('pmtiles://'.length));
     if (url.origin !== origin) throw new Error('Unexpected archive origin');
-    if (!archives.has(url.href)) archives.set(url.href, new PMTiles(url.href));
-    return (await archives.get(url.href).getZxy(z, x, y))?.data;
+    const archive = new PMTiles(new FetchSource(url.href, new Headers(authorizedHeaders(req))));
+    return (await archive.getZxy(z, x, y))?.data;
   }
 
   const url = new URL(dataset.tiles[0].replace('{z}', z).replace('{x}', x).replace('{y}', y));
   if (url.origin !== origin) throw new Error('Unexpected tile origin');
-  const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+  const response = await fetch(url, { signal: AbortSignal.timeout(12000), headers: authorizedHeaders(req) });
   if (response.status === 404 || response.status === 204) return null;
   if (!response.ok) throw new Error(`Surface Management tile returned ${response.status}`);
   return response.arrayBuffer();
 }
 
-async function childFeatures(dataset, z, x, y) {
-  const data = await childTile(dataset, z, x, y);
+async function childFeatures(dataset, z, x, y, req) {
+  const data = await childTile(dataset, z, x, y, req);
   if (!data?.byteLength) return [];
   const layer = new VectorTile(new PbfReader(new Uint8Array(data))).layers[dataset.sourceLayer];
   if (!layer) return [];
@@ -91,7 +100,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const entry = (await getStates())[state];
+    const entry = (await getStates(req))[state];
     const dataset = entry?.datasets?.surfaceManagement;
     if (!dataset || !Number.isInteger(dataset.minzoom) || dataset.minzoom <= z || dataset.minzoom > 6) {
       return res.status(404).end();
@@ -104,11 +113,11 @@ export default async function handler(req, res) {
       for (let row = y * factor; row < (y + 1) * factor; row++) {
         const [left, bottom, right, top] = tileBounds(childZoom, col, row);
         if (left > east || right < west || bottom > north || top < south) continue;
-        children.push(childFeatures(dataset, childZoom, col, row));
+        children.push(childFeatures(dataset, childZoom, col, row, req));
       }
     }
     const features = (await Promise.all(children)).flat();
-    res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=86400');
+    res.setHeader('Cache-Control', 'private, no-store');
     const index = geojsonvt({ type: 'FeatureCollection', features }, { maxZoom: z, indexMaxZoom: 0, extent });
     const tile = index.getTile(z, x, y);
     if (!tile?.features.length) return res.status(204).end();
