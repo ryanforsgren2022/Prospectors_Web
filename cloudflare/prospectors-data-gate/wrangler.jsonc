@@ -7,6 +7,7 @@
   "preview_urls": false,
   "routes": [
     { "pattern": "data.americanexplorationmaps.com/prospectors/*", "zone_name": "americanexplorationmaps.com" },
+    { "pattern": "data.americanexplorationmaps.com/roads/*", "zone_name": "americanexplorationmaps.com" },
     { "pattern": "data.americanexplorationmaps.com/shared/*", "zone_name": "americanexplorationmaps.com" },
     { "pattern": "tiles.americanexplorationmaps.com/*", "zone_name": "americanexplorationmaps.com" }
   ]

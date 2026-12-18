@@ -59,6 +59,10 @@ const WESTERN_ROAD_PRIMARY = ['primary-road-casing', 'primary-roads', 'state-roa
 const WESTERN_ROAD_ACCESS = ['access-roads-casing', 'access-roads', 'managed-road-casing', 'managed-roads', 'forest-road-labels', 'managed-road-name-labels', 'access-labels'];
 const WESTERN_ROAD_TRAILS = ['western-trails', 'western-trail-labels'];
 const WESTERN_ROAD_IDS = [...WESTERN_ROAD_PRIMARY, ...WESTERN_ROAD_ACCESS, ...WESTERN_ROAD_TRAILS];
+const MIDWEST_ROAD_PRIMARY = WESTERN_ROAD_PRIMARY.map(id => `${id}-midwest`);
+const MIDWEST_ROAD_ACCESS = WESTERN_ROAD_ACCESS.map(id => `${id}-midwest`);
+const MIDWEST_ROAD_TRAILS = WESTERN_ROAD_TRAILS.map(id => `${id}-midwest`);
+const MIDWEST_ROAD_IDS = [...MIDWEST_ROAD_PRIMARY, ...MIDWEST_ROAD_ACCESS, ...MIDWEST_ROAD_TRAILS];
 const WESTERN_ROAD_GROUPS = Object.freeze({
   major: ['motorway', 'motorway_link', 'trunk', 'trunk_link'],
   state: ['primary', 'primary_link', 'secondary', 'secondary_link'],
@@ -550,14 +554,53 @@ function surfaceManagementWithOverview(stateCode, state, dataset) {
 }
 
 
-/* CONTINUOUS_WESTERN_ROADS_V3
+/* CONTINUOUS_REGIONAL_ROADS_V1
  *
- * One PMTiles archive serves roads across all 11 states. Keep this source
- * mounted for the lifetime of the map; state boundaries never select, clip,
- * filter, or replace road data.
+ * Western roads stay mounted across all 11 states. The shared road renderer
+ * adds Midwest tiles only after the signed account session grants Prospectors.
  */
 const CONTINUOUS_ROADS_URL = 'https://data.americanexplorationmaps.com/roads/western-roads-v2.0.pmtiles';
 authenticatedArchive(CONTINUOUS_ROADS_URL);
+
+const MIDWEST_ROADS_URL = 'https://data.americanexplorationmaps.com/roads/midwest-roads-v1.0.pmtiles';
+const MIDWEST_ROAD_STATES = ['illinois', 'indiana', 'iowa', 'kansas', 'michigan', 'minnesota', 'missouri', 'nebraska', 'north-dakota', 'ohio', 'south-dakota', 'wisconsin'];
+
+function regionalRoadStyles(sourceId, suffix, states) {
+  const stateFilter = states ? ['in', ['get', 'state'], ['literal', states]] : null;
+  return westernRoadStyles()
+    .filter(layer => !layer.id.endsWith('-overview'))
+    .map(layer => ({
+      ...layer,
+      id: `${layer.id}${suffix}`,
+      source: sourceId,
+      ...(stateFilter ? { filter: ['all', stateFilter, ...(Array.isArray(layer.filter) ? layer.filter.slice(1) : [])] } : {})
+    }));
+}
+
+async function enableAuthorizedMidwestRoads() {
+  try {
+    const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) return;
+    const session = await response.json();
+    if (!session.authenticated || !session.maps?.includes('prospectors') || map.getSource('midwest-roads')) return;
+
+    authenticatedArchive(MIDWEST_ROADS_URL);
+    map.addSource('midwest-roads', {
+      type: 'vector',
+      url: `pmtiles://${MIDWEST_ROADS_URL}`,
+      minzoom: 4,
+      maxzoom: 15,
+      attribution: '© OpenStreetMap contributors'
+    });
+    for (const layer of regionalRoadStyles('midwest-roads', '-midwest', MIDWEST_ROAD_STATES)) {
+      map.addLayer(layer, 'place-labels');
+    }
+    ALL_ROAD_RENDER_LAYER_IDS.push(...MIDWEST_ROAD_IDS);
+    syncRoadView();
+  } catch (error) {
+    console.warn('Midwest road access could not be checked:', error.message);
+  }
+}
 
 // AEM_ROAD_PAN_PERFORMANCE_V1
 // Two decoding workers on capable desktop devices.
@@ -696,6 +739,7 @@ roads: {
   }
 });
 
+map.once('load', enableAuthorizedMidwestRoads);
 
 const casingLayers = DEVICE.accessCasing ? ACCESS_CASING_LAYER_IDS : [];
 const accessRoadLayers = [...casingLayers, ...ACCESS_LINE_LAYER_IDS];
@@ -1390,10 +1434,10 @@ function setPropertyParcelsVisible(visible) {
 function syncRoadView() {
   if (!map.getStyle()?.layers) return;
   const enabled = startupRoadsReady && roadRenderingEnabled;
-  setLayerVisibility(WESTERN_ROAD_PRIMARY, enabled && !offRoadTrailsOnly);
+  setLayerVisibility([...WESTERN_ROAD_PRIMARY, ...MIDWEST_ROAD_PRIMARY], enabled && !offRoadTrailsOnly);
   setLayerVisibility(WESTERN_ROAD_OVERVIEW_IDS.map(id => `${id}-overview`), enabled && !offRoadTrailsOnly);
-  setLayerVisibility(WESTERN_ROAD_ACCESS, enabled && !offRoadTrailsOnly);
-  setLayerVisibility(WESTERN_ROAD_TRAILS, enabled && offRoadTrailsOnly);
+  setLayerVisibility([...WESTERN_ROAD_ACCESS, ...MIDWEST_ROAD_ACCESS], enabled && !offRoadTrailsOnly);
+  setLayerVisibility([...WESTERN_ROAD_TRAILS, ...MIDWEST_ROAD_TRAILS], enabled && offRoadTrailsOnly);
   setLayerVisibility(['place-labels'], true);
 }
 

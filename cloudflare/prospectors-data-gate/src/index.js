@@ -57,6 +57,14 @@ function requiredMap(host, path, searchParams) {
     return null;
   }
   if (host !== 'data.americanexplorationmaps.com') return 'deny';
+  if (parts[0] === 'roads') {
+    if (parts.length !== 2) return 'deny';
+    if (parts[1] === 'western-roads-v2.0.pmtiles') return 'prospectors';
+    // Midwest roads live in shared AEM data. Sign-in and Prospectors access
+    // remain required, while the separate Midwest data packs stay regional.
+    if (parts[1] === 'midwest-roads-v1.0.pmtiles') return 'prospectors';
+    return 'deny';
+  }
   if (parts[0] === 'shared') {
     return parts[1] === 'roads' || parts[1] === 'state-boundaries' ? null : 'deny';
   }
