@@ -685,7 +685,7 @@ roads: {
     layers: (() => {
       const layers = [
       { id: 'satellite', type: 'raster', source: 'satellite', paint: {
-        'raster-fade-duration': 150,
+        'raster-fade-duration': isMobile ? 150 : 0,
         'raster-saturation': 0.38,
         'raster-contrast': 0.18,
         'raster-brightness-min': 0.03,
@@ -1500,7 +1500,7 @@ map.once('style.load', () => {
   requestAnimationFrame(() => map.resize());
   window.setTimeout(() => map.resize(), 250);
   const enableTerrain = () => {
-    if (!terrainEnabled) return;
+    if (!terrainEnabled || map.getTerrain()) return;
     map.setTerrain({ source: 'terrain', exaggeration: 1.15 });
     syncTwoDHillshade();
     map.easeTo({
@@ -1526,6 +1526,13 @@ map.once('style.load', () => {
   void initializeProspectorStateLoader();
   void refreshDynamicVMMapLayers();
 
+  // A slow imagery server can outlast the road startup timer. Avoid
+  // switching render modes mid-load, but bound the wait for missing tiles.
+  const startTerrain = () => {
+    if (isMobile) enableTerrain();
+    else afterSourceSettles('satellite', enableTerrain, 4000);
+  };
+
   let roadsStarted = false;
   const startRoads = () => {
     if (roadsStarted) return;
@@ -1535,10 +1542,10 @@ map.once('style.load', () => {
     startupRoadsReady = true;
     syncRoadView();
     if (!roadRenderingEnabled) {
-      enableTerrain();
+      startTerrain();
       return;
     }
-    requestAnimationFrame(() => afterSourceSettles('roads', enableTerrain, 8000));
+    requestAnimationFrame(() => afterSourceSettles('roads', startTerrain, 8000));
   };
   const roadStartTimer = window.setTimeout(startRoads, 4000);
   map.once('load', startRoads);
