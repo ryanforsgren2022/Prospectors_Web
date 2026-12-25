@@ -2815,22 +2815,12 @@ async function prepareProspectorDatasets(stateCode, incoming) {
     const archive = authenticatedArchive(url);
     const [header, metadata] = await Promise.all([archive.getHeader(), archive.getMetadata()]);
     const layers = metadata.vector_layers || [];
-    const discoveredLayer =
-    layers.find(item =>
-      item.id === incoming.datasets?.historicMines?.sourceLayer &&
-      !/(?:^|_)polygons?$/i.test(item.id)
-    )?.id ||
-    layers.find(item =>
-      /historic.*min|mine/i.test(item.id) &&
-      !/(?:^|_)polygons?$/i.test(item.id)
-    )?.id ||
-    layers.find(item =>
-      !/(?:^|_)polygons?$/i.test(item.id)
-    )?.id;
-    const pointLayers = layers.filter(item => /(?:^|_)points?$/i.test(item.id || ''));
-    const layer = layers.find(item => item.id === discoveredLayer && !/(?:^|_)polygons?$/i.test(item.id)) ||
+    const candidates = layers.filter(item => typeof item?.id === 'string' && item.id &&
+      !/(?:^|_)polygons?$/i.test(item.id));
+    const pointLayers = candidates.filter(item => /(?:^|_)points?$/i.test(item.id));
+    const layer = candidates.find(item => item.id === incoming.datasets?.historicMines?.sourceLayer) ||
       (pointLayers.length === 1 ? pointLayers[0] : null) ||
-      (layers.length === 1 ? layers[0] : null);
+      (candidates.length === 1 ? candidates[0] : null);
     if (!layer || typeof layer.id !== 'string' || !layer.id) {
       throw new Error('Historic mine source-layer metadata is missing or ambiguous');
     }

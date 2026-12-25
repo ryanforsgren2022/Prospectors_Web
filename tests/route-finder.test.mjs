@@ -57,7 +57,7 @@ test('planned route renders before parcel and feature discovery, without PLSS ch
     },
     maplibregl: { LngLatBounds: class { constructor() {} extend() {} } },
     AbortController,
-    fetch: async (url, options) => {
+    aemDataFetch: async (url, options) => {
       requests.push({ url, body: JSON.parse(options.body) });
       return { ok: true, json: async () => url.endsWith('/plan')
         ? { geometry: { type: 'LineString', coordinates: [[-112, 33], [-111.99, 33]] }, distance_meters: 934 }

@@ -4,11 +4,30 @@ import vm from 'node:vm';
 import { test } from 'node:test';
 
 const app = readFileSync(new URL('../source-dist/app.js', import.meta.url), 'utf8');
+function mapContext(options = {}) {
+  const context = vm.createContext(options);
+  for (const name of ['WESTERN_OVERVIEW_MIN_ZOOM', 'WESTERN_OVERVIEW_END_ZOOM', 'STATE_BOUNDARY_MIN_ZOOM', 'HD_IMAGERY_MAP_ZOOM', 'HISTORIC_MINES_START_ZOOM', 'NOT_CLOSED_CLAIMS_MIN_ZOOM']) {
+    vm.runInContext(app.match(new RegExp(`const ${name} = [^;]+;`))[0], context);
+  }
+  if (options.pmtiles) {
+    context.Headers = Headers;
+    context.pmtilesProtocol = { get() {}, add() {} };
+    context.pmtiles.FetchSource = class {
+      constructor(url, headers, credentials) {
+        assert.equal(credentials, 'include');
+        this.url = url;
+      }
+    };
+    vm.runInContext(app.slice(app.indexOf('function authenticatedArchive('), app.indexOf('const surfaceManagementSources')), context);
+  }
+  return context;
+}
+
 function loader(layers = [{ id: 'actual_mines' }], fail = false) {
   const sources = new Map();
   const requested = [];
-  const context = vm.createContext({ URL, console: { warn() {} }, pmtiles: { PMTiles: class {
-    constructor(url) { requested.push(url); }
+  const context = mapContext({ URL, console: { warn() {} }, pmtiles: { PMTiles: class {
+    constructor({ url }) { requested.push(url); }
     async getHeader() {
       if (fail) throw new Error('unreachable');
       return { minLon: -115, minLat: 31, maxLon: -109, maxLat: 37, minZoom: 3, maxZoom: 14 };
@@ -54,7 +73,7 @@ test('mine R2 path uses actual archive metadata and passes extent into map sourc
 });
 
 test('ambiguous or inaccessible mines do not silently fall back to a VM substitute', async () => {
-  for (const { context } of [loader([{ id: 'one' }, { id: 'two' }]), loader([], true)]) {
+  for (const { context } of [loader([{ id: 'one' }, { id: 'two' }]), loader([{ id: 'mines_polygons' }]), loader([], true)]) {
     const result = await context.prepareProspectorDatasets('nv', { datasets: {
       historicMines: { url: 'old-vm-source' }, claims: { sourceLayer: 'not_closed', semantics: 'notClosed', classificationFilter: { rule: 'notClosed', unknownPolicy: 'report-separately' } }
     } });
@@ -77,16 +96,29 @@ test('mine archives select their point layer when polygon layers are also presen
   }
 });
 
+test('mine metadata rejects competing point layers and ignores polygon hints', async () => {
+  const points = { id: 'historic_mines_points', fields: { dep_id: 'String' } };
+  const polygon = { id: 'historic_mines_polygons' };
+  const incoming = { datasets: { historicMines: { sourceLayer: polygon.id } } };
+  const { context } = loader([polygon, { id: 'labels' }, points]);
+  const result = await context.prepareProspectorDatasets('az', incoming);
+  assert.equal(result.historicMines.sourceLayer, points.id);
+  assert.equal(result.historicMines.promoteId, 'dep_id');
+  const competing = loader([points, { id: 'other_points' }]);
+  assert.equal((await competing.context.prepareProspectorDatasets('az', {})).historicMines, undefined);
+});
+
 test('historic metadata starts only for eligible states and only once per state', async () => {
   const requests = [];
   const scheduled = [];
-  let zoom = 4.5;
+  let zoom = 7;
   let enabled = false;
   let visibleCode = 'az';
-  const context = vm.createContext({
-    URL, console: { warn() {}, log() {}, info() {} },
+  const context = mapContext({
+    URL, historicMinesEnabled: false, historicMineClusterActive: false, scheduleHistoricMineClustering() {},
+    console: { warn() {}, log() {}, info() {} },
     pmtiles: { PMTiles: class {
-      constructor(url) { requests.push(url); }
+      constructor({ url }) { requests.push(url); }
       async getHeader() { return { minLon: -115, minLat: 31, maxLon: -109, maxLat: 37, minZoom: 3, maxZoom: 14 }; }
       async getMetadata() { return { vector_layers: [{ id: 'mines' }] }; }
     } },
@@ -106,10 +138,12 @@ test('historic metadata starts only for eligible states and only once per state'
     prospectorStateRegistry.set(code, { bounds: code === 'az' ? [0,0,1,1] : [10,0,11,1], datasets: {} });
   }`, context);
   context.syncProspectorStates();
-  enabled = true;
+  assert.equal(requests.length, 0, 'disabled mines must not open archives');
+  zoom = 4.49;
+  enabled = context.historicMinesEnabled = true;
   context.syncProspectorStates();
   assert.equal(requests.length, 0, 'disabled or below zoom threshold must not open archives');
-  zoom = 7;
+  zoom = 4.5;
   context.syncProspectorStates();
   context.syncProspectorStates();
   assert.equal(requests.length, 1, 'repeated sync shares the in-flight metadata request');
@@ -124,7 +158,7 @@ test('historic metadata starts only for eligible states and only once per state'
 test('discovery consumers share one request and refresh failures can retry', async () => {
   let calls = 0;
   let fail = false;
-  const context = vm.createContext({ fetch: async () => {
+  const context = mapContext({ aemDataFetch: async () => {
     calls++;
     return { ok: !fail, status: 503, json: async () => ({ schemaVersion: 2, states: {} }) };
   } });
@@ -136,24 +170,24 @@ test('discovery consumers share one request and refresh failures can retry', asy
   fail = false;
   await context.loadStateDiscovery();
   assert.equal(calls, 3);
-  assert.match(app, /map\.once\('style\.load',\s*\(\) => refreshDynamicVMMapLayers\(\)\)/);
+  assert.match(app.slice(app.indexOf("map.once('style.load'"), app.indexOf('const gpsControl')), /void refreshDynamicVMMapLayers\(\)/);
 });
 
-test('move and zoom completion coalesce into one settled update', () => {
+test('repeated move completions coalesce into one settled update', () => {
   const frames = [];
   const events = {};
   const calls = [];
-  const context = vm.createContext({ window: { requestAnimationFrame: callback => frames.push(callback) },
+  const context = mapContext({ window: { requestAnimationFrame: callback => frames.push(callback) },
     map: { on: (name, callback) => { events[name] = callback; } },
-    syncDynamicVMMapLayers: () => calls.push('vm'), syncAccessPresentation: () => calls.push('access'),
+    syncDynamicVMMapLayers: () => calls.push('vm'), aemSearchState: () => 'az', aemSearchNavigating: false, aemSearchLastMapState: undefined,
     scheduleProspectorStateSync: () => calls.push('state') });
-  vm.runInContext(app.slice(app.indexOf('let unifiedProspectorEventsEnabled'), app.indexOf("map.on('click', (event)")), context);
+  vm.runInContext(app.slice(app.indexOf('let unifiedProspectorEventsEnabled'), app.indexOf('function nearbySatelliteTileUrls')), context);
   vm.runInContext('unifiedProspectorEventsEnabled = true', context);
   events.moveend();
-  events.zoomend();
+  events.moveend();
   assert.equal(frames.length, 1);
   frames.shift()();
-  assert.deepEqual(calls, ['vm', 'access', 'state']);
+  assert.deepEqual(calls, ['vm', 'state']);
 });
 
 test('relative archive resolution uses only an explicit VM base', () => {
@@ -163,9 +197,9 @@ test('relative archive resolution uses only an explicit VM base', () => {
   assert.equal(context.prospectorsDatasetUrl({}, { file: 'unknown.pmtiles' }), null);
 });
 
-test('roads use one continuous V3 R2 source with no state switching or clipping', () => {
+test('roads use one continuous western R2 source with no state switching or clipping', () => {
   assert.ok(app.includes("url: 'pmtiles://' + CONTINUOUS_ROADS_URL"));
-  assert.ok(app.includes("const CONTINUOUS_ROADS_URL = 'https://data.americanexplorationmaps.com/prospectors/western-roads-z6-filtered-20261030.pmtiles'"));
+  assert.ok(app.includes("const CONTINUOUS_ROADS_URL = 'https://data.americanexplorationmaps.com/roads/western-roads-v2.0.pmtiles'"));
   assert.match(app, /roads:\s*\{[\s\S]*?type:\s*'vector',[\s\S]*?url:\s*'pmtiles:\/\/' \+ CONTINUOUS_ROADS_URL,[\s\S]*?minzoom:\s*4,[\s\S]*?maxzoom:\s*15,/);
   assert.ok(app.includes("source: 'roads', 'source-layer': 'roads'"));
   assert.doesNotMatch(app, /activeStateRoad|stateRoad/);
@@ -175,43 +209,47 @@ test('roads use one continuous V3 R2 source with no state switching or clipping'
 
 test('initial zoom and shared road classes restore progressive visibility', () => {
   assert.match(app, /center:\s*\[-111\.40, 33\.40\],\s*zoom:\s*4\.5/);
-  const context = vm.createContext({});
-  vm.runInContext(app.slice(app.indexOf('const WESTERN_ROAD_GROUPS'),
+  const context = mapContext({});
+  vm.runInContext(app.slice(app.indexOf('const WESTERN_ROAD_OVERVIEW_IDS'),
     app.indexOf('// Scale thresholds translated')), context);
   const layers = vm.runInContext('westernRoadStyles()', context);
   const thresholds = {
     'western-trails': 8.5, 'access-roads-casing': 8.5, 'access-roads': 8.5,
-    'local-road-casing': 10.5, 'local-roads': 10.5,
+    'local-road-casing': 9, 'local-roads': 9,
     'secondary-road-casing': 7, 'secondary-roads': 7,
     'managed-road-casing': 7, 'managed-roads': 7,
-    'state-road-casing': 6.1, 'state-roads': 6.1,
-    'primary-road-casing': 2, 'primary-roads': 2
+    'state-road-casing': 5, 'state-roads': 5,
+    'primary-road-casing': 4, 'primary-roads': 4,
+    'primary-road-casing-overview': 2, 'primary-roads-overview': 2
   };
   const lines = layers.filter(layer => layer.type === 'line');
   assert.equal(lines.length, Object.keys(thresholds).length);
   for (const layer of lines) {
-    assert.equal(layer.source, 'roads');
+    const overview = layer.id.endsWith('-overview');
+    assert.equal(layer.source, overview ? 'western-overview' : 'roads');
+    if (overview) assert.equal(layer.maxzoom, 4);
     assert.equal(layer.minzoom, thresholds[layer.id], layer.id);
   }
 
 });
 
-test('road filters retain the two-level offset without being reset while zooming', () => {
-  const context = vm.createContext({});
-  vm.runInContext(app.slice(app.indexOf('const WESTERN_ROAD_GROUPS'),
+test('road filters retain the three-level offset without being reset while zooming', () => {
+  const context = mapContext({});
+  vm.runInContext(app.slice(app.indexOf('const WESTERN_ROAD_OVERVIEW_IDS'),
     app.indexOf('// Scale thresholds translated')), context);
   const layers = vm.runInContext('westernRoadStyles()', context);
   for (const layer of layers) {
+    if (layer.source === 'western-overview') continue;
     const filter = layer.filter.at(-1);
     assert.equal(JSON.stringify(filter), JSON.stringify(['<=',
       ['to-number', ['get', 'tippecanoe:minimumzoom'], 0],
-      ['+', ['floor', ['zoom']], 2]]));
+      ['+', ['floor', ['zoom']], 3]]));
   }
   assert.doesNotMatch(app, /syncRoadFeatureZoom|map\.setFilter\(/);
 });
 
 test('discovered VM datasets use one generic path across states without duplicating known layers', () => {
-  const context = vm.createContext({ PROSPECTOR_GROUP_NAMES: ['boundary', 'claims', 'historicMines'],
+  const context = mapContext({ PROSPECTOR_GROUP_NAMES: ['boundary', 'claims', 'historicMines'],
     prospectorVmDatasets: state => ({ boundary: state.datasets.boundary }),
     aemVMSourceDefinition: item => item.url ? { url: item.url } : null });
   vm.runInContext(app.slice(app.indexOf('function discoverGenericVmLayers'),
@@ -230,8 +268,9 @@ test('discovered VM datasets use one generic path across states without duplicat
 });
 
 test('all state boundaries use one VM-discovered lifecycle and shared viewability style', () => {
+  assert.match(app, /const STATE_BOUNDARY_MIN_ZOOM = 2;/);
   assert.doesNotMatch(app, /PERMANENT_STATE_BOUNDARY|permanent-western-state-borders|western-state-boundaries\.geojson|arizona-state-border/);
-  assert.match(app, /id:\s*'state-boundary-line',[\s\S]*?source-layer':\s*'boundary',[\s\S]*?minzoom:\s*4/);
+  assert.match(app, /id:\s*'state-boundary-line',[\s\S]*?source-layer':\s*'boundary',[\s\S]*?minzoom:\s*STATE_BOUNDARY_MIN_ZOOM/);
   assert.match(app, /group === 'boundary'[\s\S]*?templateId:\s*'state-boundary-line'/);
 });
 
@@ -248,7 +287,7 @@ test('off-screen overlays are evicted and reattach uniformly without removing ro
   const timers = new Map();
   let timerId = 0;
   let inView = false;
-  const context = vm.createContext({ URL, console: { info() {}, warn() {}, log() {} },
+  const context = mapContext({ URL, console: { info() {}, warn() {}, log() {} },
     window: { setTimeout: callback => { timers.set(++timerId, callback); return timerId; }, clearTimeout: id => timers.delete(id) },
     map: {
       getSource: id => sources.get(id), addSource: (id, source) => sources.set(id, source),
@@ -293,7 +332,7 @@ test('automatic VM overlays use the same delayed off-screen cleanup and restore'
   const timers = new Map();
   let inView = true;
   let timerId = 0;
-  const context = vm.createContext({ console: { warn() {} },
+  const context = mapContext({ setLayerVisibility() {}, console: { warn() {} },
     window: { setTimeout: callback => { timers.set(++timerId, callback); return timerId; }, clearTimeout: id => timers.delete(id) },
     map: { getStyle: () => ({ layers: [{}] }), getSource: id => sources.get(id), addSource: (id, source) => sources.set(id, source),
       removeSource: id => sources.delete(id), getLayer: id => layers.get(id), addLayer: layer => layers.set(layer.id, layer),
@@ -333,10 +372,11 @@ test('road startup runs once and honors a toggle made before the fallback', () =
     const frames = [];
     const calls = [];
     let timerId = 0;
-    const context = vm.createContext({
+    const context = mapContext({
       window: { setTimeout: (fn, delay) => { const id = ++timerId; timers.set(id, { fn, delay }); return id; }, clearTimeout: id => timers.delete(id) },
       requestAnimationFrame: fn => frames.push(fn),
-      map: { once: (name, fn) => events.set(name, fn), off: name => events.delete(name), resize() {}, setTerrain: () => calls.push('terrain'), easeTo() {} },
+      map: { once: (name, fn) => events.set(name, fn), off: name => events.delete(name), resize() {}, getTerrain: () => null, setTerrain: () => calls.push('terrain'), easeTo() {} },
+      isMobile: false, initializeProspectorStateLoader() {}, refreshDynamicVMMapLayers() {},
       DEVICE: { targetPitch: 45, targetBearing: -14, initialTerrainTransition: 0 },
       syncTwoDHillshade() {}, syncRoadView: () => calls.push('roads'), syncZoomPresentation() {},
       addSurfaceManagementMilitaryPattern() {},
@@ -345,7 +385,7 @@ test('road startup runs once and honors a toggle made before the fallback', () =
       terrainEnabled: true, miningWithdrawalsEnabled: false, historicMinesEnabled: false,
       roadRenderingEnabled: initiallyEnabled, startupRoadsReady: false
     });
-    vm.runInContext(app.slice(app.indexOf("map.once('style.load', () => {"), app.indexOf('map.addControl(')), context);
+    vm.runInContext(app.slice(app.indexOf("map.once('style.load', () => {"), app.indexOf('const gpsControl')), context);
     events.get('style.load')();
     const timer = [...timers.values()].find(t => t.delay === 4000);
     timer.fn();
@@ -394,18 +434,20 @@ test('every audit registration attaches its actual source layer, including all P
   const registry = JSON.parse(readFileSync(new URL('../vm-review/western-datasets.json', import.meta.url)));
   const sources = new Map();
   const layers = new Map();
-  const context = vm.createContext({ URL, console: { info() {}, warn() {}, log() {} }, map: {
+  const context = mapContext({ URL, console: { info() {}, warn() {}, log() {} }, map: {
     getSource: id => sources.get(id), addSource: (id, source) => sources.set(id, source),
     getLayer: id => layers.get(id), addLayer: layer => layers.set(layer.id, layer),
     getStyle: () => ({ layers: [...layers.values()] }), on() {},
   }, document: { querySelector: () => ({ checked: true }) } });
+  context.surfaceManagementSources = new Map();
+  vm.runInContext(app.match(/const SURFACE_MANAGEMENT_MIN_ZOOM = [0-9]+;/)[0] + app.slice(app.indexOf('function surfaceManagementWithOverview'), app.indexOf('/* CONTINUOUS_REGIONAL_ROADS')), context);
   const constants = ['SURFACE_MANAGEMENT_LAYER_IDS', 'NOT_CLOSED_CLAIMS_LAYER_IDS', 'PROPERTY_PARCELS_LAYER_IDS',
     'PLSS_TOWNSHIPS_LAYER_IDS', 'PLSS_SECTIONS_LAYER_IDS', 'HISTORIC_MINES_ARCHIVE_LAYER_ID'];
   for (const constant of constants) {
     const declaration = app.match(new RegExp(`const ${constant} = [^;]+;`))[0];
     vm.runInContext(declaration, context);
   }
-  vm.runInContext(app.slice(app.indexOf('const WITHDRAWAL_TEMPLATES'), app.indexOf('const NOT_CLOSED_CLAIMS_QUERY')), context);
+  vm.runInContext(app.slice(app.indexOf('const WITHDRAWAL_TEMPLATES'), app.indexOf('const NOT_CLOSED_CLAIMS_SOURCE')), context);
   vm.runInContext(`const PROSPECTOR_STYLE_TEMPLATES = [
     ...SURFACE_MANAGEMENT_LAYER_IDS, ...NOT_CLOSED_CLAIMS_LAYER_IDS, ...PROPERTY_PARCELS_LAYER_IDS,
     ...PLSS_TOWNSHIPS_LAYER_IDS, ...PLSS_SECTIONS_LAYER_IDS, 'state-boundary-line'
@@ -424,12 +466,15 @@ test('every audit registration attaches its actual source layer, including all P
       assert.equal(context.ensureProspectorGroup(code, { ...state, datasets }, group), true, `${code}/${group}`);
     }
     for (const [group, spec] of Object.entries(state.datasets).filter(([group]) => group !== 'claimsBlmLands')) {
-      const source = [...sources.entries()].find(([, definition]) => definition.tiles?.[0].includes(`/api/vm-data/${code}/${group}/`));
+      const direct = `https://tiles.americanexplorationmaps.com/api/vm-data/${code}/${group}/{z}/{x}/{y}.pbf`;
+      const overview = group === 'surfaceManagement' && spec.minzoom > 4;
+      const expected = overview ? `aem-surface://${code}/{z}/{x}/{y}` : direct;
+      if (overview) assert.equal(context.surfaceManagementSources.get(code).dataset.tiles[0], direct);
+      const source = [...sources.entries()].find(([, definition]) => definition.tiles?.[0] === expected);
       assert.ok(source, `${code}/${group} source`);
-      assert.equal(source[1].minzoom, spec.minzoom);
+      assert.equal(source[1].minzoom, overview ? 4 : spec.minzoom);
       assert.equal(source[1].maxzoom, spec.maxzoom);
       assert.deepEqual(Array.from(source[1].bounds), spec.bounds);
-      assert.equal(source[1].tiles[0], `https://tiles.americanexplorationmaps.com/api/vm-data/${code}/${group}/{z}/{x}/{y}.pbf`);
       assert.ok([...layers.values()].some(layer => layer.source === source[0] && layer['source-layer'] === spec.sourceLayer), `${code}/${group} layer`);
       checked++;
     }

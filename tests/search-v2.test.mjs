@@ -109,7 +109,7 @@ test('a pin opens with a fresh summary and keeps full records collapsed without 
     researchResults: new Element(), researchDetails: { open: true }, researchDetailSections: new Element(),
     SURFACE_MANAGEMENT_ALIASES: { MGMT_AGNCY: { BLM: 'BLM' } },
     localStorage: { setItem() { writes++; } },
-    fetch: async () => ({ ok: true, json: async () => ({ status: 'ok', groups }) }), countyAtPoint: async () => 'Pima',
+    aemDataFetch: async () => ({ ok: true, json: async () => ({ status: 'ok', groups }) }), countyAtPoint: async () => 'Pima',
     researchTextResult: (label, value) => ({ label, value }), researchLinkResult: (label, value, href) => ({ label, value, href }),
     firstResearchValue: (p, keys) => keys.map(k => p[k]).find(Boolean) || '',
     formatMeridian: () => '', formatTownship: () => '', formatRange: () => '', formatSection: () => '',
@@ -154,7 +154,7 @@ test('a pin opens with a fresh summary and keeps full records collapsed without 
   assert.equal(context.blmClaimRecordUrl({ CSE_NR: "NV' OR 1=1" }), '');
 
   context.researchDetails.open = true;
-  context.fetch = async () => ({ ok: true, json: async () => ({ status: 'outside_supported_states' }) });
+  context.aemDataFetch = async () => ({ ok: true, json: async () => ({ status: 'outside_supported_states' }) });
   await context.aemOpenResearchV2({ lng: -112, lat: 33 }, feature('Pima'));
   assert.equal(context.researchLocationTitle.textContent, '001-020');
   assert.equal(context.researchResults.textContent, 'Outside supported map coverage.');

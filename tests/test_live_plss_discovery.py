@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 from contextlib import closing
 import sys
 import types
@@ -17,15 +18,13 @@ fastapi.HTTPException = fastapi.Response = fastapi.Request = object
 starlette = types.ModuleType("starlette")
 responses = types.ModuleType("starlette.responses")
 responses.StreamingResponse = object
-sys.modules.setdefault("fastapi", fastapi)
-sys.modules.setdefault("starlette", starlette)
-sys.modules.setdefault("starlette.responses", responses)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'vm-review'))
 MODULE = Path(__file__).resolve().parents[1] / 'vm-review/aem_vm_discovery_live_candidate.py'
 spec = importlib.util.spec_from_file_location('live_discovery', MODULE)
 discovery = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(discovery)
+with patch.dict(sys.modules, {"fastapi": fastapi, "starlette": starlette, "starlette.responses": responses}):
+    spec.loader.exec_module(discovery)
 
 class SharedPlssDiscoveryTest(unittest.TestCase):
     def test_all_states_use_same_groups_and_layer_aliases(self):

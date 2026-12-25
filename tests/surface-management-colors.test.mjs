@@ -34,17 +34,17 @@ test('surface management uses shared colors for available state schemas', () => 
     az: [{CATEGORY:'BLM'}, 'rgb(254,230,121)'],
     ca: [{source_agency:'BLM California', SMA_ID: 2}, 'rgb(254,230,121)'],
     co: [{adm_code:'BLM'}, 'rgb(254,230,121)'],
-    id: [{MGMT_AGNCY:'USFS'}, 'rgb(204,235,197)'],
+    id: [{MGMT_AGNCY:'USFS'}, 'rgb(87,171,105)'],
     mt: [{OWNER:'US Bureau of Land Management'}, 'rgb(254,230,121)'],
     nm: [{own:'BLM'}, 'rgb(254,230,121)'],
     nv: [{ABBR:'BLM'}, 'rgb(254,230,121)'],
     or: [{PROPERTY_STATUS:'BLM'}, 'rgb(254,230,121)'],
-    ut: [{ADMIN:'USFS'}, 'rgb(204,235,197)'],
+    ut: [{ADMIN:'USFS'}, 'rgb(87,171,105)'],
     wa: [{ADMIN_AGENCY_CODE:'BLM'}, 'rgb(254,230,121)'],
     wy: [{JURIS_NAME:'BLM'}, 'rgb(254,230,121)']
   };
   for (const [state, [properties, expected]] of Object.entries(cases)) assert.equal(evaluate(expression, properties), expected, state);
-  assert.equal(evaluate(expression, {SMA_ID: 915}), 'rgb(204,235,197)');
+  assert.equal(evaluate(expression, {SMA_ID: 915}), 'rgb(87,171,105)');
   assert.equal(evaluate(expression, {SMA_ID: 2, PROPERTY_STATUS:'UND'}), 'rgb(190,190,190)');
   assert.equal(evaluate(expression, {source_agency:'BLM California'}), 'rgb(190,190,190)');
   assert.equal(evaluate(expression, {ABBR:'WTR'}), 'rgb(190,190,190)');
