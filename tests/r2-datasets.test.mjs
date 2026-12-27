@@ -208,11 +208,30 @@ test('roads use one continuous western R2 source with no state switching or clip
 });
 
 test('initial zoom and shared road classes restore progressive visibility', () => {
-  assert.match(app, /center:\s*\[-111\.40, 33\.40\],\s*zoom:\s*4\.5/);
+  const startup = app.slice(app.indexOf('const isMidwestMap ='), app.indexOf('  minZoom: 2.1,'));
+  for (const [pathname, center] of [['/', [-111.4, 33.4]], ['/midwest/', [-92, 42.5]]]) {
+    const options = vm.runInNewContext(startup + '}); map', {
+      location: { pathname }, document: {}, maplibregl: { Map: class { constructor(options) { return options; } } }
+    });
+    assert.deepEqual(Array.from(options.center), center);
+    assert.equal(options.zoom, 4.5);
+  }
   const context = mapContext({});
   vm.runInContext(app.slice(app.indexOf('const WESTERN_ROAD_OVERVIEW_IDS'),
     app.indexOf('// Scale thresholds translated')), context);
   const layers = vm.runInContext('westernRoadStyles()', context);
+  vm.runInContext(app.slice(app.indexOf('const MIDWEST_ROAD_STATES'), app.indexOf('async function enableAuthorizedMidwestRoads')), context);
+  const midwest = vm.runInContext("regionalRoadStyles('midwest-roads', '-midwest', MIDWEST_ROAD_STATES)", context);
+  assert.equal(midwest.length, layers.length);
+  for (const [index, layer] of layers.entries()) {
+    const regional = midwest[index];
+    assert.equal(regional.id, layer.id + '-midwest');
+    assert.equal(regional.source, 'midwest-roads');
+    assert.equal(regional.minzoom, layer.minzoom);
+    assert.equal(regional.maxzoom, layer.maxzoom);
+    assert.deepEqual(regional.filter[2], layer.filter);
+    assert.deepEqual(regional.paint, layer.paint);
+  }
   const thresholds = {
     'western-trails': 8.5, 'access-roads-casing': 8.5, 'access-roads': 8.5,
     'local-road-casing': 9, 'local-roads': 9,
@@ -371,11 +390,13 @@ test('road startup runs once and honors a toggle made before the fallback', () =
     const timers = new Map();
     const frames = [];
     const calls = [];
+    const overview = { reparseOverscaled: true };
     let timerId = 0;
     const context = mapContext({
       window: { setTimeout: (fn, delay) => { const id = ++timerId; timers.set(id, { fn, delay }); return id; }, clearTimeout: id => timers.delete(id) },
       requestAnimationFrame: fn => frames.push(fn),
-      map: { once: (name, fn) => events.set(name, fn), off: name => events.delete(name), resize() {}, getTerrain: () => null, setTerrain: () => calls.push('terrain'), easeTo() {} },
+      map: { once: (name, fn) => events.set(name, fn), off: name => events.delete(name), resize() {}, getTerrain: () => null, setTerrain: () => calls.push('terrain'), easeTo() {},
+        getSource: id => id === 'western-overview' ? overview : null },
       isMobile: false, initializeProspectorStateLoader() {}, refreshDynamicVMMapLayers() {},
       DEVICE: { targetPitch: 45, targetBearing: -14, initialTerrainTransition: 0 },
       syncTwoDHillshade() {}, syncRoadView: () => calls.push('roads'), syncZoomPresentation() {},
@@ -387,6 +408,7 @@ test('road startup runs once and honors a toggle made before the fallback', () =
     });
     vm.runInContext(app.slice(app.indexOf("map.once('style.load', () => {"), app.indexOf('const gpsControl')), context);
     events.get('style.load')();
+    assert.equal(overview.reparseOverscaled, false);
     const timer = [...timers.values()].find(t => t.delay === 4000);
     timer.fn();
     assert.equal(context.startupRoadsReady, true);

@@ -6,6 +6,7 @@ import {
   clearSessionCookie,
   jsonResponse
 } from '../../lib/auth.js';
+import { WESTERN_MAP } from '../../lib/map-access.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -87,7 +88,7 @@ export default async function handler(req, res) {
       user: {
         email: session.email
       },
-      maps: entitlements.map(row => row.map_slug)
+      maps: [...new Set([WESTERN_MAP, ...entitlements.map(row => row.map_slug)])]
     });
 
   } catch (error) {

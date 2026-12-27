@@ -55,6 +55,8 @@ const SATELLITE_TILE_SIZE = 256;
 const SATELLITE_MAX_TILE_ZOOM = 19;
 const SATELLITE_TILE_URL = 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 const WESTERN_ROAD_OVERVIEW_IDS = ['primary-road-casing', 'primary-roads'];
+const ROAD_OVERVIEW_LAYER_IDS = WESTERN_ROAD_OVERVIEW_IDS.flatMap(id =>
+  [`${id}-overview`, `${id}-overview-midwest`]);
 const WESTERN_ROAD_PRIMARY = ['primary-road-casing', 'primary-roads', 'state-road-casing', 'state-roads', 'secondary-road-casing', 'secondary-roads', 'local-road-casing', 'local-roads', 'primary-route-labels', 'state-route-labels', 'other-numbered-route-labels', 'primary-road-name-labels', 'arterial-road-name-labels', 'main-street-labels', 'local-labels'];
 const WESTERN_ROAD_ACCESS = ['access-roads-casing', 'access-roads', 'managed-road-casing', 'managed-roads', 'forest-road-labels', 'managed-road-name-labels', 'access-labels'];
 const WESTERN_ROAD_TRAILS = ['western-trails', 'western-trail-labels'];
@@ -568,12 +570,11 @@ const MIDWEST_ROAD_STATES = ['illinois', 'indiana', 'iowa', 'kansas', 'michigan'
 function regionalRoadStyles(sourceId, suffix, states) {
   const stateFilter = states ? ['in', ['get', 'state'], ['literal', states]] : null;
   return westernRoadStyles()
-    .filter(layer => !layer.id.endsWith('-overview'))
     .map(layer => ({
       ...layer,
       id: `${layer.id}${suffix}`,
       source: sourceId,
-      ...(stateFilter ? { filter: ['all', stateFilter, ...(Array.isArray(layer.filter) ? layer.filter.slice(1) : [])] } : {})
+      ...(stateFilter ? { filter: ['all', stateFilter, layer.filter] } : {})
     }));
 }
 
@@ -588,7 +589,7 @@ async function enableAuthorizedMidwestRoads() {
     map.addSource('midwest-roads', {
       type: 'vector',
       url: `pmtiles://${MIDWEST_ROADS_URL}`,
-      minzoom: 4,
+      minzoom: WESTERN_OVERVIEW_MIN_ZOOM,
       maxzoom: 15,
       attribution: '© OpenStreetMap contributors'
     });
@@ -623,9 +624,12 @@ const PROSPECTOR_STYLE_TEMPLATE_IDS = new Set([
   ...PLSS_SECTIONS_LAYER_IDS
 ]);
 
+const isMidwestMap = location.pathname.startsWith('/midwest/');
+if (isMidwestMap) document.title = 'Midwest Prospectors Exploration Map';
+
 const map = new maplibregl.Map({
   container: 'map',
-  center: [-111.40, 33.40],
+  center: isMidwestMap ? [-92, 42.5] : [-111.40, 33.40],
   zoom: 4.5,
   minZoom: 2.1,
   pitch: 0,
@@ -1447,7 +1451,7 @@ function syncRoadView() {
   if (!map.getStyle()?.layers) return;
   const enabled = startupRoadsReady && roadRenderingEnabled;
   setLayerVisibility([...WESTERN_ROAD_PRIMARY, ...MIDWEST_ROAD_PRIMARY], enabled && !offRoadTrailsOnly);
-  setLayerVisibility(WESTERN_ROAD_OVERVIEW_IDS.map(id => `${id}-overview`), enabled && !offRoadTrailsOnly);
+  setLayerVisibility(ROAD_OVERVIEW_LAYER_IDS, enabled && !offRoadTrailsOnly);
   setLayerVisibility([...WESTERN_ROAD_ACCESS, ...MIDWEST_ROAD_ACCESS], enabled && !offRoadTrailsOnly);
   setLayerVisibility([...WESTERN_ROAD_TRAILS, ...MIDWEST_ROAD_TRAILS], enabled && offRoadTrailsOnly);
   setLayerVisibility(['place-labels'], true);
@@ -1508,6 +1512,9 @@ function addSurfaceManagementMilitaryPattern() {
 }
 
 map.once('style.load', () => {
+  // Keep the native overview tiles when a pitched camera requests a higher
+  // tile zoom near the bottom of the viewport. The road layers end at z4.
+  map.getSource('western-overview').reparseOverscaled = false;
   addSurfaceManagementMilitaryPattern();
   requestAnimationFrame(() => map.resize());
   window.setTimeout(() => map.resize(), 250);
@@ -1581,7 +1588,7 @@ gpsControl.on('geolocate', () => {
   startupLocationPending = false;
 });
 
-if (navigator.geolocation) {
+if (!isMidwestMap && navigator.geolocation) {
   navigator.geolocation.getCurrentPosition(
     (position) => {
       if (!startupLocationPending) return;
@@ -2658,29 +2665,25 @@ document.querySelector('#satelliteButton').addEventListener('click', (event) => 
   event.currentTarget.classList.toggle('active', !visible);
 });
 
-document.querySelector('#terrainButton').addEventListener('click', (event) => {
-  terrainEnabled = !terrainEnabled;
-  if (map.isStyleLoaded()) {
-  map.setTerrain(terrainEnabled ? { source: 'terrain', exaggeration: 1.15 } : null);
+function setTerrainView(enabled) {
+  terrainEnabled = enabled;
+  // Tile requests can still be active when the terrain source is ready.
+  if (map.getSource('terrain')) {
+    map.setTerrain(enabled ? { source: 'terrain', exaggeration: 1.15 } : null);
     syncTwoDHillshade();
-    if (terrainEnabled) {
-      map.easeTo({ pitch: DEVICE.targetPitch, bearing: DEVICE.targetBearing, duration: DEVICE.terrainTransition, essential: false });
-    }
+    map.easeTo({
+      pitch: enabled ? DEVICE.targetPitch : 0,
+      bearing: enabled ? DEVICE.targetBearing : 0,
+      duration: DEVICE.terrainTransition,
+      essential: false
+    });
   }
-  event.currentTarget.classList.toggle('active', terrainEnabled);
-  document.querySelector('#twoDButton').classList.toggle('active', !terrainEnabled);
-});
+  document.querySelector('#terrainButton').classList.toggle('active', enabled);
+  document.querySelector('#twoDButton').classList.toggle('active', !enabled);
+}
 
-document.querySelector('#twoDButton').addEventListener('click', (event) => {
-  terrainEnabled = false;
-  if (map.isStyleLoaded()) {
-    map.setTerrain(null);
-    syncTwoDHillshade();
-    map.easeTo({ pitch: 0, bearing: 0, duration: DEVICE.terrainTransition, essential: false });
-  }
-  document.querySelector('#terrainButton').classList.remove('active');
-  event.currentTarget.classList.add('active');
-});
+document.querySelector('#terrainButton').addEventListener('click', () => setTerrainView(!terrainEnabled));
+document.querySelector('#twoDButton').addEventListener('click', () => setTerrainView(false));
 
 document.querySelector('#twoDHillshade').addEventListener('change', (event) => {
   twoDHillshadeEnabled = event.target.checked;

@@ -119,16 +119,10 @@ export default async function handler(req, res) {
         s.user_id,
         s.expires_at,
         s.revoked_at,
-        u.status AS user_status,
-        e.status AS entitlement_status,
-        e.starts_at,
-        e.expires_at AS entitlement_expires_at
+        u.status AS user_status
       FROM sessions s
       JOIN users u
         ON u.id = s.user_id
-      LEFT JOIN map_entitlements e
-        ON e.user_id = s.user_id
-       AND e.map_slug = ${requestedMap}
       WHERE s.token_hash = ${tokenHash}
       LIMIT 1
     `;
@@ -155,15 +149,16 @@ export default async function handler(req, res) {
       return;
     }
 
-    const validEntitlement =
-      row.entitlement_status === 'active' &&
-      new Date(row.starts_at) <= now &&
-      (
-        !row.entitlement_expires_at ||
-        new Date(row.entitlement_expires_at) > now
-      );
+    const activeRows = await sql`
+      SELECT map_slug, expires_at FROM map_entitlements
+      WHERE user_id = ${row.user_id}
+        AND status = 'active'
+        AND starts_at <= NOW()
+        AND (expires_at IS NULL OR expires_at > NOW())
+    `;
+    const midwest = activeRows.find(item => item.map_slug === MIDWEST_MAP);
 
-    if (requestedMap === MIDWEST_MAP && !validEntitlement) {
+    if (requestedMap === MIDWEST_MAP && !midwest) {
       res.statusCode = 403;
       res.setHeader(
         'Set-Cookie',
@@ -173,24 +168,23 @@ export default async function handler(req, res) {
       return;
     }
 
-    const accessPayload =
-      encode(createAccessPayload(row.user_id, requestedMap));
+    const access = createAccessPayload(row.user_id, requestedMap);
+    const maps = activeRows.map(item => item.map_slug);
+    maps.push(WESTERN_MAP);
+    const data = createDataAccessPayload(row.user_id, maps);
+    if (midwest?.expires_at) {
+      const expires = Math.floor(new Date(midwest.expires_at).getTime() / 1000);
+      data.expires = Math.min(data.expires, expires);
+      access.expires = Math.min(access.expires, expires);
+    }
+    const accessPayload = encode(access);
 
     const accessToken =
       accessPayload +
       '.' +
       sign(accessPayload, accessSecret);
 
-    const activeRows = await sql`
-      SELECT map_slug FROM map_entitlements
-      WHERE user_id = ${row.user_id}
-        AND status = 'active'
-        AND starts_at <= NOW()
-        AND (expires_at IS NULL OR expires_at > NOW())
-    `;
-    const maps = activeRows.map(item => item.map_slug);
-    maps.push(WESTERN_MAP);
-    const dataPayload = encode(createDataAccessPayload(row.user_id, maps));
+    const dataPayload = encode(data);
     const dataToken = dataPayload + '.' + sign(dataPayload, dataSecret);
 
     await sql`

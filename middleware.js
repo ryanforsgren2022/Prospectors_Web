@@ -1,5 +1,5 @@
 import { next, rewrite } from '@vercel/functions';
-import { mapForPath } from './lib/map-access.js';
+import { hasMapAccess, mapForPath } from './lib/map-access.js';
 
 function redirect(location, status = 302) {
   return new Response(null, {
@@ -59,90 +59,37 @@ function decodePayload(value) {
   return JSON.parse(text);
 }
 
-export async function verifyAccessCookie(value, expectedMap) {
+async function verifiedPayload(value, secret) {
   try {
-    const secret =
-      process.env.ACCESS_COOKIE_SECRET;
-
-    if (!secret || !value) {
-      return false;
-    }
-
+    if (!secret || !value) return null;
     const pieces = value.split('.');
-
-    if (pieces.length !== 2) {
-      return false;
-    }
-
-    const [payload, suppliedSignature] = pieces;
-
-    const key = await crypto.subtle.importKey(
-      'raw',
-      new TextEncoder().encode(secret),
-      {
-        name: 'HMAC',
-        hash: 'SHA-256'
-      },
-      false,
-      ['verify']
-    );
-
-    const validSignature =
-      await crypto.subtle.verify(
-        'HMAC',
-        key,
-        base64UrlToBytes(suppliedSignature),
-        new TextEncoder().encode(payload)
-      );
-
-    if (!validSignature) {
-      return false;
-    }
-
-    const data = decodePayload(payload);
-
-    if (data.map !== expectedMap) {
-      return false;
-    }
-
-    if (
-      !Number.isFinite(data.expires) ||
-      data.expires <= Math.floor(Date.now() / 1000)
-    ) {
-      return false;
-    }
-
-    if (!data.userId) {
-      return false;
-    }
-
-    return true;
-
-  } catch {
-    return false;
-  }
-}
-
-export async function verifyDataAccessCookie(value) {
-  try {
-    const secret = process.env.DATA_ACCESS_SECRET;
-    if (!secret || !value) return false;
-    const pieces = value.split('.');
-    if (pieces.length !== 2) return false;
+    if (pieces.length !== 2) return null;
     const [payload, signature] = pieces;
     const key = await crypto.subtle.importKey(
       'raw', new TextEncoder().encode(secret),
       { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']
     );
-    if (!await crypto.subtle.verify('HMAC', key, base64UrlToBytes(signature), new TextEncoder().encode(payload))) return false;
+    const valid = await crypto.subtle.verify(
+      'HMAC', key, base64UrlToBytes(signature), new TextEncoder().encode(payload)
+    );
+    if (!valid) return null;
     const data = decodePayload(payload);
-    return Boolean(data.userId) &&
-      Array.isArray(data.maps) &&
-      Number.isFinite(data.expires) &&
-      data.expires > Math.floor(Date.now() / 1000);
+    if (!data.userId || !Number.isFinite(data.expires) ||
+        data.expires <= Math.floor(Date.now() / 1000)) return null;
+    return data;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function verifyAccessCookie(value, expectedMap) {
+  const data = await verifiedPayload(value, process.env.ACCESS_COOKIE_SECRET);
+  return Boolean(data && data.map === expectedMap);
+}
+
+export async function verifyDataAccessCookie(value) {
+  const data = await verifiedPayload(value, process.env.DATA_ACCESS_SECRET);
+  return Array.isArray(data?.maps);
 }
 
 function isProspectorsHost(hostname) {
@@ -207,19 +154,24 @@ export default async function middleware(request) {
     pathname === BETA_PATH ||
     pathname.startsWith(BETA_PATH + '/');
 
+  if (midwestRequest && pathname === '/midwest') {
+    return redirect('/midwest/' + url.search);
+  }
+  const mapPath = midwestRequest ? pathname.slice('/midwest'.length) : pathname;
+  const mapPage = cleanProspectorsRoot || (midwestRequest && mapPath === '/');
   const cleanMapAsset =
     prospectorsHost &&
     (
-      pathname.startsWith('/data/') ||
-      pathname.startsWith('/vendor/') ||
-      pathname.startsWith('/images/') ||
-      /^\/map\.[a-f0-9]+\.js$/.test(pathname) ||
-      /^\/map\.[a-f0-9]+\.css$/.test(pathname) ||
-      /^\/styles\.[a-f0-9]+\.css$/.test(pathname)
+      mapPath.startsWith('/data/') ||
+      mapPath.startsWith('/vendor/') ||
+      mapPath.startsWith('/images/') ||
+      /^\/map\.[a-f0-9]+\.js$/.test(mapPath) ||
+      /^\/map\.[a-f0-9]+\.css$/.test(mapPath) ||
+      /^\/styles\.[a-f0-9]+\.css$/.test(mapPath)
     );
 
   if (
-    !cleanProspectorsRoot &&
+    !mapPage &&
     !midwestRequest &&
     !protectedDataRequest &&
     !betaRequest &&
@@ -228,108 +180,37 @@ export default async function middleware(request) {
     return next();
   }
 
-  /*
-   * Temporary Preview-only bypass:
-   * Vercel Preview deployments open without map sign-in.
-   * Production continues to require a valid account session.
-   */
-  const previewBypass = false;
-
-  const accessToken =
-    getCookie(request, ACCESS_COOKIE);
-
-  const authorized =
-    previewBypass ||
-    await verifyAccessCookie(accessToken, mapForPath(pathname));
-  const dataAuthorized = await verifyDataAccessCookie(getCookie(request, DATA_ACCESS_COOKIE));
-
-  if (midwestRequest) {
-    if (!authorized || !dataAuthorized) {
-      const authUrl = new URL('/api/auth/authorize', request.url);
-      authUrl.searchParams.set('return', pathname + url.search);
-      return redirect(authUrl.toString(), 302);
-    }
-    return next();
+  if (midwestRequest && !mapPage && !cleanMapAsset) {
+    return new Response('Not found', { status: 404 });
   }
+
+  const [access, data] = await Promise.all([
+    verifiedPayload(getCookie(request, ACCESS_COOKIE), process.env.ACCESS_COOKIE_SECRET),
+    verifiedPayload(getCookie(request, DATA_ACCESS_COOKIE), process.env.DATA_ACCESS_SECRET)
+  ]);
+  const expectedMap = protectedDataRequest ? access?.map : mapForPath(pathname);
+  const authorized = hasMapAccess(access, data, expectedMap);
 
   if (protectedDataRequest) {
-    if (!authorized || !dataAuthorized) return new Response('Sign-in required', { status: 401 });
+    if (!authorized) return new Response('Sign-in required', { status: 401 });
     return next();
   }
 
-  /*
-   * A request to the clean Prospectors root first
-   * obtains/refreshes map authorization.
-   */
-  if (cleanProspectorsRoot) {
-    if (!authorized || !dataAuthorized) {
-      const authUrl = new URL(
-        '/api/auth/authorize',
-        request.url
-      );
-
-      authUrl.searchParams.set(
-        'return',
-        '/'
-      );
-
-      return redirect(
-        authUrl.toString(),
-        302
-      );
-    }
-
-    const destination =
-      new URL(
-        BETA_PATH + '/',
-        request.url
-      );
-
-    /*
-     * Internal rewrite:
-     *
-     * Browser displays:
-     * prospectors.americanexplorationmaps.com/
-     *
-     * Vercel serves:
-     * /beta-404.../
-     */
-    return rewrite(destination.toString());
+  if (mapPage && !authorized) {
+    const authUrl = new URL('/api/auth/authorize', request.url);
+    authUrl.searchParams.set('return', pathname + url.search);
+    return redirect(authUrl.toString());
   }
 
-  /*
-   * Clean-root map assets are also protected.
-   * Their visible URL stays clean while Vercel
-   * serves the existing file from BETA_PATH.
-   */
-  if (cleanMapAsset) {
-    if (!authorized || !dataAuthorized) {
-      return loginRedirect(
-        request,
-        pathname + url.search
-      );
-    }
+  if (!authorized) {
+    if (midwestRequest) return new Response('Sign-in required', { status: 401 });
+    return loginRedirect(request, pathname + url.search);
+  }
 
-    const destination =
-      new URL(
-        BETA_PATH + pathname,
-        request.url
-      );
-
+  if (mapPage || cleanMapAsset) {
+    const destination = new URL(BETA_PATH + mapPath, request.url);
     destination.search = url.search;
-
     return rewrite(destination.toString());
-  }
-
-  /*
-   * Direct access to the old beta path remains
-   * available as our fallback, but it is protected.
-   */
-  if (!authorized || !dataAuthorized) {
-    return loginRedirect(
-      request,
-      pathname + url.search
-    );
   }
 
   return next();
