@@ -1340,8 +1340,10 @@ function closeResearchLocation() {
   researchLocationCard.hidden = true;
   researchLocationRequest += 1;
   activeResearchLocation = null;
-  selectedResearchPin?.remove();
-  selectedResearchPin = null;
+  if (!selectedResearchPin?.getElement().classList.contains('aem-result-pin')) {
+    selectedResearchPin?.remove();
+    selectedResearchPin = null;
+  }
 }
 
 async function openResearchLocation(lngLat, selectedFeature = null) {
@@ -1349,14 +1351,24 @@ async function openResearchLocation(lngLat, selectedFeature = null) {
   const lat = Number(lngLat?.lat);
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
 
-  if (selectedResearchPin) {
-    selectedResearchPin.setLngLat([lng, lat]);
+  selectedResearchPin?.remove();
+  const element = document.createElement(selectedFeature ? 'button' : 'div');
+  if (selectedFeature) {
+    element.type = 'button';
+    element.className = 'aem-result-pin';
+    element.title = selectedFeature.properties?.display_label || 'Search result';
+    element.setAttribute('aria-label', 'Show details for ' + element.title);
+    element.addEventListener('click', event => {
+      event.stopPropagation();
+      void aemOpenResearchV2({ lng, lat }, selectedFeature);
+    });
   } else {
-    const element = document.createElement('div');
     element.className = 'aem-selected-pin-v13';
-    selectedResearchPin = new maplibregl.Marker({ element, anchor: 'bottom' })
-      .setLngLat([lng, lat]).addTo(map);
   }
+  selectedResearchPin = new maplibregl.Marker({
+    element, anchor: 'bottom', pitchAlignment: 'viewport', rotationAlignment: 'viewport',
+    opacityWhenCovered: '1'
+  }).setLngLat([lng, lat]).addTo(map);
 
   researchNavigateLocationButton.hidden = !selectedFeature;
   return aemOpenResearchV2({ lng, lat }, selectedFeature);
@@ -2537,8 +2549,12 @@ installAemUnifiedSearch({
 
     const bounds = feature.bbox || (feature.geometry.type !== 'Point' ? featureBounds(feature)?.toArray().flat() : null);
     const { clientWidth, clientHeight } = map.getContainer();
-    // Leave room for the research card on narrow screens.
-    const offset = clientWidth <= 560 && clientHeight > 510 ? [0, -Math.round(clientHeight * 0.2)] : [0, 0];
+    // Keep the pin in the unobstructed part of the map beside the research card.
+    const compact = clientWidth < 760;
+    const offset = compact
+      ? [0, clientWidth <= 560 && clientHeight > 510 ? -Math.round(clientHeight * 0.2) : 0]
+      : [-Math.round(Math.min(clientWidth * 0.12, 120)), -Math.round(clientHeight * 0.06)];
+    const zoom = feature.properties?.search_type === 'historic-mines' ? 13 : 12;
     const hasArea = bounds?.length === 4 && bounds.every(Number.isFinite)
       && bounds[0] < bounds[2] && bounds[1] < bounds[3];
     aemSearchNavigating = true;
@@ -2546,12 +2562,24 @@ installAemUnifiedSearch({
     try {
       await new Promise((resolve, reject) => {
         let timer;
-        const done = () => { clearTimeout(timer); map.off('moveend', done); resolve(); };
+        const done = () => {
+          clearTimeout(timer);
+          map.off('moveend', done);
+          if (!compact && isCurrent() && selectedResearchPin && !researchLocationCard.hidden) {
+            const pin = selectedResearchPin.getElement().getBoundingClientRect();
+            const card = researchLocationCard.getBoundingClientRect();
+            if (pin.right > card.left && pin.bottom > card.top && pin.top < card.bottom) {
+              const desiredY = clientHeight <= 510 ? card.bottom + pin.height + 12 : card.top - 14;
+              map.panBy([0, pin.bottom - desiredY], { duration: 0 });
+            }
+          }
+          resolve();
+        };
         map.once('moveend', done);
         timer = setTimeout(done, 2000);
         try {
-          if (hasArea) map.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]], { padding: 72, offset, maxZoom: searchResultMaxZoom(), duration: 650, linear: true });
-          else map.easeTo({ center: point, offset, zoom: searchResultMaxZoom(), duration: 650 });
+          if (hasArea) map.fitBounds([[bounds[0], bounds[1]], [bounds[2], bounds[3]]], { padding: 72, offset, maxZoom: AEM_SEARCH_MAX_ZOOM, duration: 650, linear: true });
+          else map.easeTo({ center: point, offset, zoom, duration: 650 });
         } catch (error) { clearTimeout(timer); map.off('moveend', done); reject(error); }
       });
     } finally { aemSearchNavigating = false; }
@@ -2611,6 +2639,8 @@ saveLocationForm.addEventListener('submit', (event) => {
     savedLocations = savedLocations.filter((saved) => saved.id !== location.id);
     return window.alert('This browser could not save the location. Check that website storage is allowed.');
   }
+  selectedResearchPin?.remove();
+  selectedResearchPin = null;
   addSavedLocationMarker(location);
   renderSavedLocations();
   savedLocationsGroup.open = true;
@@ -3602,6 +3632,7 @@ async function initializeProspectorStateLoader() {
     syncProspectorStates();
 
     unifiedProspectorEventsEnabled = true;
+    updateLayerHints();
 
 
   } catch (error) {
@@ -3653,6 +3684,7 @@ Object.entries(layerToggleHandlers).forEach(([id, handler]) => {
     }
 
     handler(event.target.checked);
+    if (element.closest('#layersMenu')) updateLayerHints();
 
     if (TRACE_LAYERS) {
       console.log(
@@ -3662,6 +3694,58 @@ Object.entries(layerToggleHandlers).forEach(([id, handler]) => {
     }
   });
 });
+
+// Keep the existing shared zoom thresholds and offer a direct way to reach them.
+const layerHints = [
+  ['historicMines', 'historicMines', HISTORIC_MINES_START_ZOOM],
+  ['surfaceManagement', 'surfaceManagement', SURFACE_MANAGEMENT_MIN_ZOOM, SURFACE_MANAGEMENT_MAX_ZOOM],
+  ['propertyParcels', 'parcels', PROPERTY_PARCELS_MIN_ZOOM],
+  ['miningWithdrawals', 'withdrawals', WITHDRAWAL_TEMPLATES[0].minzoom],
+  ['notClosedClaims', 'claims', NOT_CLOSED_CLAIMS_MIN_ZOOM],
+  ['plssTownships', 'plssTownships', PLSS_TOWNSHIPS_MIN_ZOOM],
+  ['plssSections', 'plssSections', PLSS_SECTIONS_MIN_ZOOM]
+].map(([id, group, min, max]) => {
+  const input = document.getElementById(id);
+  const hint = document.createElement('button');
+  hint.type = 'button';
+  hint.className = 'aem-layer-hint';
+  hint.hidden = true;
+  input.closest('label').after(hint);
+  hint.addEventListener('click', () => {
+    const target = map.getZoom() < min ? min : max;
+    if (!Number.isFinite(target)) return;
+    closeMapPanels();
+    map.easeTo({ zoom: target, duration: 450 });
+  });
+  return { input, hint, group, min, max };
+});
+
+function updateLayerHints() {
+  const zoom = map.getZoom();
+  const inView = [...prospectorStateRegistry.values()].filter(state => prospectorsStateIntersectsView(state.bounds));
+  for (const { input, hint, group, min, max } of layerHints) {
+    const available = inView.some(state => state.datasets[group] ||
+      (group === 'historicMines' && state.discoveredHistoricMines));
+    let message = '';
+    let action = false;
+    if (input.checked) {
+      if (!unifiedProspectorEventsEnabled) {
+        message = 'Waiting for layer data…';
+      } else if (!available) {
+        message = 'No coverage in this view. Move to a western state.';
+      } else if (zoom < min || zoom > max) {
+        const target = zoom < min ? min : max;
+        message = `Zoom ${zoom < min ? 'in' : 'out'} to Z ${target}`;
+        action = true;
+      }
+    }
+    if (hint.textContent !== message) hint.textContent = message;
+    hint.hidden = !message;
+    hint.disabled = !action;
+  }
+}
+map.on('moveend', updateLayerHints);
+document.querySelector('#layersMenu').addEventListener('toggle', updateLayerHints);
 
 map.on('error', (event) => console.warn('Map resource warning:', event.error?.message || event));
 

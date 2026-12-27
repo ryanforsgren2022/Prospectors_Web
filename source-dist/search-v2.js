@@ -7,6 +7,7 @@ function aemUnifiedQuery(value, parsePlss) {
   const match = value.match(/^(APN|PARCEL|CLAIM|BLM|CASE|ROAD|MINE)(?:\s*[:#]\s*|\s+)(.+)$/i);
   const kinds = { APN: 'parcels', PARCEL: 'parcels', CLAIM: 'claims', BLM: 'claims', CASE: 'claims', ROAD: 'roads', MINE: 'historic-mines' };
   if (match) return { q: match[2].trim(), kind: kinds[match[1].toUpperCase()] };
+  if (/^[1-9][0-9]?\s+mine$/i.test(value)) return { q: value, kind: 'historic-mines' };
   const plss = parsePlss(value);
   if (plss) return { q: `T${plss.township}${plss.townshipDirection} R${plss.range}${plss.rangeDirection}${plss.section ? ` S${plss.section}` : ''}`, kind: plss.section ? 'sections' : 'townships' };
   const serial = aemClaimSerial(value);

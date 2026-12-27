@@ -67,6 +67,15 @@ test('explicit APNs never fall through to address geocoding when their index is 
   const h = harness([], { fetch: async () => ({ ok: true, json: async () => ({ features: [], pending: [{ state: 'az' }] }) }) });
   await h.submit('APN 001-020');assert.equal(h.geocodes(), 0);assert.match(h.messages.at(-1)[0], /still being indexed/);
 });
+test('a numbered mine uses the selected state and historic mine index', async () => {
+  const h = harness([]);
+  h.stateSelect.value = 'az';
+  await h.submit('79 mine');
+  assert.equal(h.calls[0].searchParams.get('q'), '79 mine');
+  assert.equal(h.calls[0].searchParams.get('kind'), 'historic-mines');
+  assert.equal(h.calls[0].searchParams.get('state'), 'az');
+  assert.equal(h.geocodes(), 0);
+});
 test('state and county filters are shared for all supported states', async () => {
   for (const state of ['az','ca','co','id','mt','nm','nv','or','ut','wa','wy']) {
     const h = harness([feature('Example')], { stateSelect: { value: state }, countyInput: { value: 'Example County' } });

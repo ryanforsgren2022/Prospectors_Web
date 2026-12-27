@@ -1,3 +1,5 @@
+import { gzip } from 'node:zlib';
+import { promisify } from 'node:util';
 import { classifyRings, VectorTile } from '@mapbox/vector-tile';
 import geojsonvt from 'geojson-vt';
 import { PbfReader } from 'pbf';
@@ -5,6 +7,7 @@ import { PMTiles, FetchSource } from 'pmtiles';
 import polygonClipping from 'polygon-clipping';
 import vtpbf from 'vt-pbf';
 
+const compress = promisify(gzip);
 const origin = 'https://tiles.americanexplorationmaps.com';
 const states = new Set(['az', 'ca', 'co', 'id', 'mt', 'nm', 'nv', 'or', 'ut', 'wa', 'wy']);
 const extent = 4096;
@@ -118,12 +121,22 @@ export default async function handler(req, res) {
     }
     const features = (await Promise.all(children)).flat();
     res.setHeader('Cache-Control', 'private, no-store');
-    const index = geojsonvt({ type: 'FeatureCollection', features }, { maxZoom: z, indexMaxZoom: 0, extent });
+    // geojson-vt skips simplification at maxZoom. These tiles are only used
+    // below native resolution, so simplify to the requested display scale.
+    const index = geojsonvt({ type: 'FeatureCollection', features }, {
+      maxZoom: childZoom, indexMaxZoom: 0, tolerance: 3, extent
+    });
     const tile = index.getTile(z, x, y);
     if (!tile?.features.length) return res.status(204).end();
 
     res.setHeader('Content-Type', 'application/vnd.mapbox-vector-tile');
-    return res.status(200).send(Buffer.from(vtpbf.fromGeojsonVt({ [dataset.sourceLayer]: tile }, { extent, version: 2 })));
+    const bytes = Buffer.from(vtpbf.fromGeojsonVt({ [dataset.sourceLayer]: tile }, { extent, version: 2 }));
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (req.headers['accept-encoding']?.includes('gzip')) {
+      res.setHeader('Content-Encoding', 'gzip');
+      return res.status(200).send(await compress(bytes, { level: 1 }));
+    }
+    return res.status(200).send(bytes);
   } catch (error) {
     console.error('Surface Management overview:', state, z, x, y, error.message);
     return res.status(502).end();

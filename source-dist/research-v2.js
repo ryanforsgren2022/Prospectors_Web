@@ -114,9 +114,12 @@ async function aemOpenResearchV2(lngLat, selectedFeature = null) {
     const claimSummary = claimGroup.status === 'ok' && claimGroup.features.length
       ? researchLinkResult('Mining claims', `${claimCount} · View BLM records`, claimsAtPin)
       : researchTextResult('Mining claims', claimCount);
+    const claimList = selectedFeature && claimGroup.status === 'ok' && claimGroup.features.length
+      ? searchClaimList(claimGroup.features, data.state, selectedFeature, request)
+      : claimSummary;
     researchResults.replaceChildren(
       researchTextResult('Land manager', landManager),
-      claimSummary,
+      claimList,
       researchTextResult('Withdrawals', pinRecordCount(withdrawals.map(([key]) => group(key)))),
       researchTextResult('Parcels', pinRecordCount([group('parcels')]))
     );
@@ -149,7 +152,7 @@ async function aemOpenResearchV2(lngLat, selectedFeature = null) {
     if (selected.length) sections.push(researchDetailSection('Selected result', selected));
   }
   if (data?.status === 'ok') {
-    sections.push(...pinRecordSections(group, withdrawals, location, county));
+    sections.push(...pinRecordSections(group, withdrawals, location, county, Boolean(selectedFeature)));
   } else if (location.length) {
     sections.push(researchDetailSection('Location', location));
   }
@@ -157,7 +160,78 @@ async function aemOpenResearchV2(lngLat, selectedFeature = null) {
   researchDetails.hidden = !sections.length;
 }
 
-function pinRecordSections(group, withdrawals, location, county) {
+function claimDescription(properties) {
+  const parts = [
+    properties.CSE_NAME || 'Unnamed claim',
+    properties.CSE_NR || properties.LEG_CSE_NR || 'No case number',
+    properties.CSE_DISP || 'Status not listed'
+  ];
+  if (properties.RCRD_ACRS) parts.push(`${properties.RCRD_ACRS} acres`);
+  return parts.join(' · ');
+}
+
+function searchClaimList(features, state, selectedFeature, request) {
+  const section = document.createElement('details');
+  section.className = 'research-location__claims';
+  const summary = document.createElement('summary');
+  summary.textContent = `Mining claims and claimants (${features.length})`;
+  const list = document.createElement('div');
+  list.className = 'research-location__results';
+  const note = document.createElement('p');
+  note.className = 'hint';
+  note.textContent = 'Mapped claims overlap here. Check the recorded boundaries for exact coverage.';
+  list.append(note);
+  const cases = new Map();
+  const mineName = selectedFeature.properties?.display_label?.toUpperCase()
+    .replace(/\s+MINE$/, '').replace(/[^A-Z0-9]/g, '') || '';
+  const nameRank = ({ properties }) => {
+    const name = String(properties?.CSE_NAME || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (properties?.CSE_NR === selectedFeature.id || properties?.LEG_CSE_NR === selectedFeature.id) return 0;
+    return mineName.length >= 3 && name.includes(mineName) ? 1 : 2;
+  };
+  for (const { properties = {} } of [...features].sort((a, b) => nameRank(a) - nameRank(b))) {
+    const claim = document.createElement('div');
+    claim.className = 'research-location__claim';
+    const serial = String(properties.CSE_NR || properties.LEG_CSE_NR || '').toUpperCase().replace(/ /g, '');
+    const url = blmClaimRecordUrl(properties);
+    const description = claimDescription(properties);
+    claim.append(url ? researchLinkResult('Claim', description, url) : researchTextResult('Claim', description));
+    const holder = document.createElement('div');
+    holder.className = 'research-location__result';
+    holder.textContent = 'Claimant not listed';
+    if (/^[A-Z]{2,4}[0-9]{3,14}[A-Z0-9-]{0,6}$/.test(serial)) {
+      holder.textContent = 'Looking up claimants…';
+      if (!cases.has(serial)) cases.set(serial, []);
+      cases.get(serial).push(holder);
+    }
+    claim.append(holder);
+    list.append(claim);
+  }
+  section.append(summary, list);
+  section.open = true;
+  if (cases.size) {
+    const url = new URL('/api/map/claimants', window.location.origin);
+    url.searchParams.set('state', state);
+    url.searchParams.set('serials', [...cases.keys()].join(','));
+    aemDataFetch(url).then(response => response.ok ? response.json() : null).catch(() => null).then(data => {
+      if (request !== researchLocationRequest) return;
+      for (const [serial, rows] of cases) {
+        const record = data?.claims?.[serial];
+        for (const row of rows) {
+          if (!record?.names?.length) {
+            row.textContent = record ? 'Claimant not listed' : 'Claimant lookup unavailable';
+            continue;
+          }
+          row.replaceChildren(researchTextResult('Listed claimant', record.names.join(', ')),
+            researchLinkResult('Source', `Claim listing · ${record.asOf}`, data.source));
+        }
+      }
+    });
+  }
+  return section;
+}
+
+function pinRecordSections(group, withdrawals, location, county, searchResult = false) {
   const claims = [], land = [], property = [];
   const props = name => group(name).features[0]?.properties || {};
   const unavailable = name => group(name).status === 'unavailable' ? 'Lookup unavailable; try again.' : 'No published coverage for this location.';
@@ -172,22 +246,16 @@ function pinRecordSections(group, withdrawals, location, county) {
     location.push(researchTextResult(label, labels.join(' · ') || (g.status === 'ok' ? 'None found at pin.' : unavailable(key))));
   }
   const claimGroup = group('claims');
-  if (claimGroup.status === 'ok') {
+  if (!searchResult && claimGroup.status === 'ok') {
     claims.push(researchTextResult('Claims at pin', pinRecordCount([claimGroup])));
     claimGroup.features.forEach((feature, index) => {
       const properties = feature.properties || {};
-      const parts = [
-        properties.CSE_NAME || 'Unnamed claim',
-        properties.CSE_NR || properties.LEG_CSE_NR || 'No case number',
-        properties.CSE_DISP || 'Status not listed'
-      ];
-      if (properties.RCRD_ACRS) parts.push(`${properties.RCRD_ACRS} acres`);
-      const label = `Claim ${index + 1}`;
-      const description = parts.join(' · ');
-      const recordUrl = blmClaimRecordUrl(properties);
-      claims.push(recordUrl ? researchLinkResult(label, description, recordUrl) : researchTextResult(label, description));
+      const description = claimDescription(properties);
+      const url = blmClaimRecordUrl(properties);
+      claims.push(url ? researchLinkResult(`Claim ${index + 1}`, description, url)
+        : researchTextResult(`Claim ${index + 1}`, description));
     });
-  } else {
+  } else if (claimGroup.status !== 'ok') {
     claims.push(researchTextResult('Claims at pin', unavailable('claims')));
   }
   const legal = [formatMeridian(township) || formatMeridian(section), formatTownship(township), formatRange(township), formatSection(section)].filter(Boolean).join(' · ');
@@ -214,10 +282,11 @@ function pinRecordSections(group, withdrawals, location, county) {
     for (const [label, names] of [['Owner', ['owner_name', 'owner', 'OWNER', 'OWNER_NAME']], ['Acreage', ['landAcres', 'Acres', 'acres', 'acreage', 'GISACRE']]]) property.push(researchTextResult(label, firstResearchValue(p, names)));
     if (details.propertyRecordsUrl) property.push(researchLinkResult('Parcel records', 'Open property records', details.propertyRecordsUrl));
   });
-  return [
-    researchDetailSection('Land status', land),
-    researchDetailSection('Mining claims', claims),
-    researchDetailSection('Property', property),
-    researchDetailSection('Location / PLSS', location)
-  ];
+  const sections = [researchDetailSection('Land status', land)];
+  if (!searchResult || claimGroup.status !== 'ok' || !claimGroup.features.length) {
+    sections.push(researchDetailSection('Mining claims', claims));
+  }
+  sections.push(researchDetailSection('Property', property),
+    researchDetailSection('Location / PLSS', location));
+  return sections;
 }
