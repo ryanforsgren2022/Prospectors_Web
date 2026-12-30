@@ -1,0 +1,723 @@
+{
+  "in": {
+    "sources": [
+      {
+        "kind": "existing-pages",
+        "oid": "objectid",
+        "url": "https://gisdata.in.gov/server/rest/services/Hosted/Parcel_Boundaries_of_Indiana_Current/FeatureServer/0",
+        "attribution": "Indiana Geographic Information Office / county agencies",
+        "coverage": "Complete saved Indiana current-layer acquisition; county submissions vary in date and attributes",
+        "bounds": [
+          -88.2,
+          37.7,
+          -84.7,
+          41.9
+        ],
+        "aliases": {
+          "parcel_id": [
+            "state_parcel_id",
+            "parcel_id",
+            "local_id"
+          ],
+          "county": [
+            "tax_county",
+            "county_fips"
+          ],
+          "parcel_address": [
+            "prop_add",
+            "dlgf_prop_address"
+          ],
+          "city": [
+            "prop_city",
+            "dlgf_prop_address_city"
+          ]
+        },
+        "key": "statewide",
+        "mode": "baseline",
+        "legacy_storage": true,
+        "county_fips_fields": [
+          "county_fips"
+        ],
+        "fallback_url": "https://gisdata.in.gov/server/rest/services/Hosted/Parcel_Boundaries_of_Indiana_Current/FeatureServer/0",
+        "county_conflict_policy": "spatial-or-unassigned"
+      }
+    ]
+  },
+  "mn": {
+    "sources": [
+      {
+        "kind": "gpkg",
+        "path": "parcels/mn/mn-parcels-compiled.gpkg",
+        "layer": "Open_Parcels_in_Minnesota",
+        "url": "https://gis.data.mn.gov/maps/69148d3959194a05a23964cc60f6517b/about",
+        "attribution": "MnGeo / participating Minnesota counties",
+        "coverage": "Compiled opt-in open-data counties only; not complete statewide parcel coverage",
+        "bounds": [
+          -97.3,
+          43.4,
+          -89.4,
+          49.5
+        ],
+        "aliases": {
+          "parcel_id": [
+            "state_pin",
+            "county_pin"
+          ],
+          "county": [
+            "co_name"
+          ],
+          "owner_name": [
+            "owner_name"
+          ],
+          "acres": [
+            "acres_poly",
+            "acres_deed"
+          ],
+          "city": [
+            "postcomm",
+            "ctu_name"
+          ]
+        },
+        "key": "statewide",
+        "mode": "baseline",
+        "legacy_storage": true,
+        "compose": {
+          "parcel_address": [
+            "anumberpre",
+            "anumber",
+            "anumbersuf",
+            "st_pre_mod",
+            "st_pre_dir",
+            "st_pre_typ",
+            "st_pre_sep",
+            "st_name",
+            "st_pos_typ",
+            "st_pos_dir",
+            "st_pos_mod",
+            "sub_type1",
+            "sub_id1",
+            "sub_type2",
+            "sub_id2"
+          ],
+          "mailing_address": [
+            "own_add_l1",
+            "own_add_l2",
+            "own_add_l3",
+            "own_add_l4"
+          ]
+        },
+        "fallback_url": "https://enterprise.gisdata.mn.gov/aghost/rest/services/us_mn_state_mngeo/plan_parcels_open/FeatureServer/0"
+      }
+    ]
+  },
+  "wi": {
+    "sources": [
+      {
+        "kind": "gdb-zip",
+        "url": "https://web.s3.wisc.edu/parcels/v12_parcels/V12.0.0_Wisconsin_Parcels_2026_10.3_Uncompressed.zip",
+        "attribution": "Wisconsin State Cartographer's Office / Wisconsin Land Information Program / county contributors",
+        "coverage": "V12 2026 statewide compilation; source geometry coverage varies by county",
+        "bounds": [
+          -93.0,
+          42.4,
+          -86.2,
+          47.2
+        ],
+        "aliases": {
+          "parcel_id": [
+            "STATEID",
+            "PARCELID"
+          ],
+          "county": [
+            "CONAME"
+          ],
+          "owner_name": [
+            "OWNERNME1"
+          ],
+          "acres": [
+            "GISACRES",
+            "DEEDACRES"
+          ],
+          "parcel_address": [
+            "SITEADRESS"
+          ],
+          "mailing_address": [
+            "PSTLADRESS"
+          ],
+          "city": [
+            "PLACENAME"
+          ]
+        },
+        "key": "statewide",
+        "mode": "baseline",
+        "legacy_storage": true,
+        "county_fips_fields": [
+          "PARCELFIPS"
+        ]
+      }
+    ]
+  },
+  "nd": {
+    "sources": [
+      {
+        "kind": "arcgis",
+        "url": "https://services1.arcgis.com/GOcSXpzwBHyk2nog/ArcGIS/rest/services/NDGISHUB_Parcels/FeatureServer/0",
+        "attribution": "North Dakota GIS Hub / NDIT / county contributors",
+        "coverage": "Published NDGISHUB statewide parcel layer; source county participation and update dates apply",
+        "bounds": [
+          -104.1,
+          45.9,
+          -96.4,
+          49.1
+        ],
+        "aliases": {
+          "parcel_id": [
+            "UniqueGISID",
+            "GISID"
+          ],
+          "county": [
+            "CountyName"
+          ],
+          "acres": [
+            "CalculatedAcres"
+          ]
+        },
+        "key": "statewide",
+        "mode": "baseline",
+        "legacy_storage": true,
+        "county_fips_fields": [
+          "CountyFIPS"
+        ]
+      }
+    ]
+  },
+  "ne": {
+    "sources": [
+      {
+        "kind": "arcgis",
+        "url": "https://giscat.ne.gov/enterprise/rest/services/StatewideParcelsExternal/FeatureServer/0",
+        "attribution": "Nebraska OCIO / Nebraska County Assessors",
+        "coverage": "Published Nebraska StatewideParcelsExternal layer; county CAMA and geometry dates vary",
+        "bounds": [
+          -104.1,
+          39.9,
+          -95.2,
+          43.1
+        ],
+        "aliases": {
+          "parcel_id": [
+            "State_PID",
+            "Parcel_ID"
+          ],
+          "county": [
+            "County_ID"
+          ],
+          "acres": [
+            "GIS_Acres",
+            "Acres_Deeded"
+          ],
+          "parcel_address": [
+            "Ph_Full_Address",
+            "Situs_Address"
+          ],
+          "city": [
+            "Ph_City"
+          ]
+        },
+        "key": "statewide",
+        "mode": "baseline",
+        "legacy_storage": true,
+        "county_note": "County_ID is not assumed to be FIPS; unknown numeric identifiers remain unassigned until the data dictionary confirms encoding."
+      }
+    ]
+  },
+  "oh": {
+    "sources": [
+      {
+        "kind": "arcgis",
+        "url": "https://services2.arcgis.com/MlJ0G8iWUyC7jAmu/arcgis/rest/services/OhioStatewidePacels_full_view/FeatureServer/0",
+        "attribution": "Ohio OGRIP / county auditors",
+        "coverage": "Ohio statewide public parcel view; county submission and assessment dates vary",
+        "bounds": [
+          -84.9,
+          38.3,
+          -80.4,
+          42.4
+        ],
+        "aliases": {
+          "parcel_id": [
+            "StateParcelID",
+            "LocalParcelID"
+          ],
+          "county": [
+            "County"
+          ],
+          "parcel_address": [
+            "SitusAddressAll"
+          ],
+          "mailing_address": [
+            "MailAddressAll"
+          ]
+        },
+        "key": "statewide",
+        "mode": "baseline",
+        "legacy_storage": true
+      }
+    ]
+  },
+  "ia": {
+    "reason": "No enabled source succeeded. See source errors and disabled candidates.",
+    "sources": [
+      {
+        "key": "black-hawk",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": false,
+        "county_fips": "19013",
+        "url": "https://services5.arcgis.com/ya62ECiavqTkK0wv/arcgis/rest/services/ParcelFabricPublished_gdb/FeatureServer/15",
+        "attribution": "Black Hawk County GIS",
+        "coverage": "Parcel fabric source described as county published; layer and field access require verification.",
+        "bounds": [
+          -96.8,
+          40.3,
+          -90.0,
+          43.6
+        ],
+        "aliases": {
+          "parcel_id": [
+            "PIN",
+            "parcel"
+          ],
+          "owner_name": [
+            "deedholder"
+          ],
+          "parcel_address": [
+            "propertyad"
+          ]
+        },
+        "rights_review": "Publicly described queryable parcel layer; local acquisition only, redistribution terms must be reviewed before publishing."
+      },
+      {
+        "key": "historical-2017",
+        "kind": "arcgis",
+        "mode": "baseline",
+        "enabled": false,
+        "url": "https://services3.arcgis.com/kd9gaiUExYqUbnoq/arcgis/rest/services/Iowa_Parcels_2017/FeatureServer/0",
+        "attribution": "Iowa Department of Homeland Security and Emergency Management (archived compilation)",
+        "coverage": "2017 historical statewide snapshot; not current; source access and county schema require verification.",
+        "bounds": [
+          -96.8,
+          40.3,
+          -90.0,
+          43.6
+        ],
+        "aliases": {}
+      },
+      {
+        "key": "historical-properties-2019",
+        "kind": "arcgis",
+        "mode": "baseline",
+        "enabled": false,
+        "url": "https://services.arcgis.com/vPD5PVLI6sfkZ5E4/ArcGIS/rest/services/Properties/FeatureServer/0",
+        "attribution": "Iowa Department of Revenue compilation / IEDA facade project",
+        "coverage": "Layer edit date January 2019; metadata describes all 99 counties, but extent, total count and individual coverage not verified; do not assume full coverage.",
+        "bounds": [
+          -96.8,
+          40.3,
+          -90.0,
+          43.6
+        ],
+        "aliases": {
+          "county": [
+            "COUNTYNAME"
+          ],
+          "parcel_address": [
+            "SITUSADDR"
+          ],
+          "city": [
+            "City"
+          ]
+        }
+      },
+      {
+        "key": "scott",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": true,
+        "county_fips": "19163",
+        "url": "https://services.arcgis.com/ovln19YRWV44nBqV/arcgis/rest/services/Cadastral/FeatureServer/3",
+        "attribution": "Scott County, Iowa GIS",
+        "coverage": "County cadastral parcel polygon layer; verify available record count, geometry and dates on acquisition.",
+        "bounds": [
+          -96.8,
+          40.3,
+          -90,
+          43.6
+        ],
+        "aliases": {
+          "parcel_id": [
+            "PIN"
+          ],
+          "parcel_address": [
+            "PropertyAddress"
+          ],
+          "owner_name": [
+            "DeedHold"
+          ],
+          "acres": [
+            "Graphic_Ac"
+          ]
+        },
+        "compose": {
+          "mailing_address": [
+            "MailAddr1",
+            "MailAddr2",
+            "MailAddr3",
+            "MailZip"
+          ]
+        },
+        "rights_review": "Public parcel polygon layer; local acquisition only, redistribution terms need review."
+      },
+      {
+        "key": "linn-candidate",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": false,
+        "county_fips": "19113",
+        "url": "https://gis.linncountyiowa.gov/ags/rest/services/Planning/mapBSAPermitting/MapServer/6",
+        "attribution": "Linn County GIS",
+        "coverage": "Planning permit parcel layer; verify depth, coverage and reuse before enabling.",
+        "bounds": [
+          -96.8,
+          40.3,
+          -90,
+          43.6
+        ],
+        "aliases": {},
+        "rights_review": "Publicly described layer; verify redistribution terms before publishing."
+      }
+    ]
+  },
+  "il": {
+    "reason": "No enabled source succeeded. See source errors and disabled candidates.",
+    "sources": [
+      {
+        "key": "cook",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": true,
+        "county_fips": "17031",
+        "url": "https://gis.cookcountyil.gov/traditional/rest/services/CookViewer3Parcels/MapServer/0",
+        "attribution": "Cook County GIS",
+        "coverage": "Cook County parcel polygon viewer layer; actual count and completeness to be checked on acquisition.",
+        "bounds": [
+          -91.6,
+          36.9,
+          -87.4,
+          42.6
+        ],
+        "aliases": {
+          "parcel_id": [
+            "PIN14",
+            "PIN14_dash"
+          ],
+          "parcel_address": [
+            "street_address"
+          ]
+        },
+        "rights_review": "Publicly described queryable parcel layer; local acquisition only, redistribution terms must be reviewed before publishing."
+      },
+      {
+        "key": "dupage",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": true,
+        "county_fips": "17043",
+        "url": "https://gis.dupageco.org/arcgis/rest/services/DuPage_County_IL/ParcelsWithRealEstateCC/FeatureServer/0",
+        "attribution": "DuPage County IT / GIS and County Clerk",
+        "coverage": "County parcel layer; description references assessment year 2016 and weekly joins; actual geometry vintage is unverified, local provisional coverage only.",
+        "bounds": [
+          -91.6,
+          36.9,
+          -87.4,
+          42.6
+        ],
+        "aliases": {
+          "parcel_id": [
+            "PIN"
+          ],
+          "acres": [
+            "ACREAGE"
+          ]
+        },
+        "rights_review": "Publicly described layer; verify redistribution terms before publishing.",
+        "compose": {
+          "mailing_address": [
+            "BILLSTNUM",
+            "BILLSTDIR",
+            "BILLSTNAME",
+            "BILLAPT"
+          ]
+        }
+      },
+      {
+        "key": "kane-candidate",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": false,
+        "county_fips": "17089",
+        "url": "https://services8.arcgis.com/j6de3W2ulzC3G1Yp/ArcGIS/rest/services/Kane_County_Dataset_View/FeatureServer/8",
+        "attribution": "Kane County GIS-Technologies",
+        "coverage": "Official parcel layer but extent appears potentially partial; confirm county-wide coverage before enabling.",
+        "bounds": [
+          -91.6,
+          36.9,
+          -87.4,
+          42.6
+        ],
+        "aliases": {
+          "parcel_id": [
+            "PIN"
+          ],
+          "parcel_address": [
+            "SiteAddres"
+          ],
+          "city": [
+            "SiteCity"
+          ]
+        },
+        "rights_review": "Publicly described layer; verify redistribution terms before publishing."
+      }
+    ]
+  },
+  "ks": {
+    "reason": "No enabled source succeeded. See source errors and disabled candidates.",
+    "sources": [
+      {
+        "key": "wyandotte",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": true,
+        "county_fips": "20209",
+        "url": "https://gisweb.wycokck.org/arcgis/rest/services/UGMAPS/UGMAPS_4_V02_Parcels/MapServer/7",
+        "attribution": "Unified Government of Wyandotte County/Kansas City GIS",
+        "coverage": "County tax map parcel polygons. Source excludes specific non-tax-parcel geometries.",
+        "bounds": [
+          -102.2,
+          36.9,
+          -94.5,
+          40.1
+        ],
+        "aliases": {
+          "parcel_id": [
+            "STATE_ID",
+            "PARCEL_NBR"
+          ],
+          "owner_name": [
+            "OWNER_NAME"
+          ],
+          "acres": [
+            "ACRE"
+          ],
+          "city": []
+        },
+        "rights_review": "Publicly described queryable parcel layer; local acquisition only, redistribution terms must be reviewed before publishing.",
+        "compose": {
+          "mailing_address": [
+            "NUMB",
+            "ADDR_EXT",
+            "DIR",
+            "ST_NAME",
+            "SUFX",
+            "MISC",
+            "CITY",
+            "STATE",
+            "ZIP"
+          ]
+        }
+      },
+      {
+        "key": "douglas",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": false,
+        "county_fips": "20045",
+        "url": "https://services.arcgis.com/8O9UlSTnqjKptoda/arcgis/rest/services/Parcel/FeatureServer/0",
+        "attribution": "Douglas County, Kansas",
+        "coverage": "Publisher describes county property ownership and tax boundaries; layer metadata/fields still require confirmation.",
+        "bounds": [
+          -102.2,
+          36.9,
+          -94.5,
+          40.1
+        ],
+        "aliases": {},
+        "rights_review": "Publicly described queryable parcel layer; local acquisition only, redistribution terms must be reviewed before publishing."
+      },
+      {
+        "key": "sedgwick-candidate",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": false,
+        "county_fips": "20173",
+        "url": "https://gismaps.sedgwickcounty.org/arcgis/rest/services/Map/Op_Parcel_Dynamic_SP/MapServer/0",
+        "attribution": "Sedgwick County GIS",
+        "coverage": "Potential county parcel layer; endpoint layer access and schema not verified.",
+        "bounds": [
+          -102.2,
+          36.9,
+          -94.5,
+          40.1
+        ],
+        "aliases": {},
+        "rights_review": "Publicly described layer; verify redistribution terms before publishing."
+      }
+    ]
+  },
+  "mi": {
+    "reason": "No enabled source succeeded. See source errors and disabled candidates.",
+    "sources": [
+      {
+        "key": "genesee",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": true,
+        "county_fips": "26049",
+        "url": "https://services2.arcgis.com/PrYwGqAi1wKjoFb1/ArcGIS/rest/services/Parcels2025County/FeatureServer/0",
+        "attribution": "Genesee County Land Records and GIS",
+        "coverage": "Published whole county parcel polygons, 2025 dataset with 2026 layer update.",
+        "bounds": [
+          -90.5,
+          41.6,
+          -82.0,
+          48.4
+        ],
+        "aliases": {
+          "parcel_id": [
+            "ParcelID",
+            "ParIDShort"
+          ],
+          "owner_name": [
+            "OwnName"
+          ],
+          "parcel_address": [
+            "PropComb"
+          ],
+          "city": [
+            "PropCity"
+          ],
+          "acres": [
+            "AcreCalcNM"
+          ]
+        },
+        "rights_review": "Publicly described queryable parcel layer; local acquisition only, redistribution terms must be reviewed before publishing.",
+        "compose": {
+          "mailing_address": [
+            "OwnStreet",
+            "OwnCity",
+            "OwnState",
+            "OwnZip"
+          ]
+        }
+      },
+      {
+        "key": "oakland",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": false,
+        "county_fips": "26125",
+        "url": "https://portal.sanborn.com/arcserver/rest/services/Parcels_OaklandCounty/MapServer/0",
+        "attribution": "Oakland County Application Services (third-party hosted)",
+        "coverage": "Candidate parcel tax polygon layer; verify permission and full service access.",
+        "bounds": [
+          -90.5,
+          41.6,
+          -82.0,
+          48.4
+        ],
+        "aliases": {
+          "parcel_id": [
+            "PIN"
+          ]
+        },
+        "rights_review": "Publicly described queryable parcel layer; local acquisition only, redistribution terms must be reviewed before publishing."
+      },
+      {
+        "key": "washtenaw-candidate",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": false,
+        "county_fips": "26161",
+        "url": "https://services1.arcgis.com/ZyuQAFDZ3HsELH0k/ArcGIS/rest/services/Millage_PARCELS_2025/FeatureServer/83",
+        "attribution": "Washtenaw County Equalization",
+        "coverage": "Current parcel layer described by publisher, but extent may include a subset; verify actual layer before enabling.",
+        "bounds": [
+          -90.5,
+          41.6,
+          -82,
+          48.4
+        ],
+        "aliases": {},
+        "rights_review": "Publicly described layer; verify redistribution terms before publishing."
+      }
+    ]
+  },
+  "mo": {
+    "reason": "No enabled source succeeded. See source errors and disabled candidates.",
+    "sources": [
+      {
+        "key": "st-louis-county",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": true,
+        "county_fips": "29189",
+        "url": "https://services2.arcgis.com/w657bnjzrjguNyOy/arcgis/rest/services/STLCO_STC_Parcels_IND_/FeatureServer/0",
+        "attribution": "St. Louis County Assessor / GIS Service Center",
+        "coverage": "Parcel and assessment data described for St. Louis County; St. Louis city is a separate jurisdiction.",
+        "bounds": [
+          -95.9,
+          35.9,
+          -89.0,
+          40.7
+        ],
+        "aliases": {
+          "parcel_id": [
+            "LOCATOR"
+          ],
+          "parcel_address": [
+            "PROP_ADD"
+          ]
+        },
+        "rights_review": "Publicly described queryable parcel layer; local acquisition only, redistribution terms must be reviewed before publishing."
+      }
+    ]
+  },
+  "sd": {
+    "reason": "No enabled source succeeded. See source errors and disabled candidates.",
+    "sources": [
+      {
+        "key": "pennington",
+        "kind": "arcgis",
+        "mode": "fill",
+        "enabled": true,
+        "county_fips": "46103",
+        "url": "https://services1.arcgis.com/AhXvNWFdL7hH4TjJ/ArcGIS/rest/services/PenningtonParcels/FeatureServer/0",
+        "attribution": "Pennington County Director of Equalization",
+        "coverage": "County tax parcel polygons, dissolved by parcel number. Not a survey.",
+        "bounds": [
+          -104.2,
+          42.4,
+          -96.3,
+          46.1
+        ],
+        "aliases": {
+          "parcel_id": [
+            "PIN",
+            "TaxID"
+          ]
+        },
+        "rights_review": "Publicly described queryable parcel layer; local acquisition only, redistribution terms must be reviewed before publishing."
+      }
+    ]
+  }
+}

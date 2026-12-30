@@ -1,0 +1,61 @@
+# AEM Midwest parcel worker — sequential verification and cleanup v3.1
+
+## December 30 review decisions
+
+Ryan approved Illinois, Kansas and Michigan as partial coverage, with Illinois's county inventory corrected where possible. The Census filter fix loads `STATEFP` alongside `GEOID` and reads returned columns by name. The inventory now matches all 102 Illinois, 105 Kansas and 83 Michigan counties; this does not expand parcel coverage.
+
+The reader bug is corrected, rather than waived. Existing parcel geometries and county assignments are not rebuilt by accepting their archives. At the first parcel-data update, rerun county assignment/spatial checks with the corrected Census reader and a fresh normalization generation; do not treat a cache created without the Census fallback as evidence that those spatial checks ran. Keep historical inventory failures separate from current inventory verification and mark that first-update follow-up as pending until it runs.
+
+Ryan separately authorized the existing candidates with exactly these missing maximum-zoom parcel counts: Iowa 1, Minnesota 108, North Dakota 43, Nebraska 3, Wisconsin 64, and Indiana 35. `parcel-review.py` applies these one-time decisions only after rescanning every maximum-zoom parcel ID against the generation's authoritative accounting ledger, checking SQLite integrity and zooms, verifying raw source snapshots, and hashing the candidate archive. Additional missing IDs, extra IDs, changed inputs or ambiguous generations prevent acceptance. Normal automatic builds keep strict zero-missing-ID validation. Use `bash ~/AEM/local/parcel-review.sh --state in` to apply/resume only Indiana's pinned decision.
+
+Missing tile IDs and source identifiers are kept in each generation's `accepted-missing-parcels.json`. The manifest accounts for them separately as `documented_tile_omission`; `features` and `verified_source_ids` count parcels present at zoom 16, while `source_drawable_records` records the pre-omission count. Acceptance is bound to the exact archive and gap-report checksums. Normalized compressed caches retain all source parcels, including accepted omissions, after verified raw cleanup.
+
+Each accepted state has a `review.json` beside its archive. The status command shows `passed-partial-coverage` or `passed-with-documented-gaps` only when the review matches the current generation and archive checksum. Accepted builds remain local and do not imply complete statewide coverage or production publication.
+
+The bounded assessor-link audit is saved in `parcel-worker/tests/assessor-link-county-sample-20261230.json`: up to three available counties per state and three distinct parcels per county. This checks sampled field population, not destination availability or full-state consistency.
+
+This upgrades the local v2 or v3 deterministic Python worker. The v3.1 correction preserves the v3 archive and cache verification contract, so already verified v3 states do not need rebuilding. It does not invoke Codex, AI APIs or cloud automation. It does not start a service during installation, modify Western data, install an archive into the map, publish, push GitHub or deploy production.
+
+## Coverage and source configuration
+
+- All 12 states and 1,055 county-equivalent jurisdictions are listed in `midwest-counties.json` (Census 2020 ANSI county codes). A state may have unlimited source entries in `parcel-sources.json`. The supplied configuration retains six original statewide/compiled sources, adds seven enabled county parcel layers (local acquisition, not a deployment permission), and records nine disabled source leads. Source availability, licensing and full counts remain unverified on the Mint machine.
+- Indiana and Minnesota now have live public ArcGIS reacquisition fallbacks when saved raw inputs are missing. Their raw saved pages and GeoPackage reuse the original `acquisition/parcels/{state}` paths. Existing Wisconsin, ND, NE and OH acquisitions use their original worker source directories. New source data is separated under `parcel-worker/sources/{state}/{key}`. Supported inputs are public ArcGIS polygon layers, existing paginated GeoJSON, existing GeoPackage/local vector files, and ZIP file geodatabases.
+- Every source has a stable key. The six Western canonical fields are populated from explicit source mappings; absent values remain absent/null, and native values are retained (name collisions receive original_ prefixes). Owner names are not mandatory; mapping ownership data held in separate taxroll tables, including North Dakota and Ohio, is a follow-on task.
+- County codes are matched from verified FIPS fields or unambiguous names. When unavailable, the 2025 Census TIGER county polygon reference (80 MB ZIP, preserved) assigns the representative point to a county. That attribution is not a legal boundary determination. Indiana statewide records with contradictory tax county and FIPS evidence now retain both original source fields, record the conflicting codes, and use a Census representative-point match only if it agrees with one of the competing codes. Otherwise the record is retained as county-unassigned, with the conflict counted. A fixed county source with contradictory identifiers or substantial spatial disagreement is held for review. If the reference cannot be obtained, the worker reports the issue and does not guess numeric county IDs.
+- `baseline` provides default coverage. `fill` supplies a county with no baseline; multiple fill sources are held rather than blindly overlaid. `replace` requires explicit county evidence and at least the original drawable record count. `supplement` requires documented compatibility; it detects exact parcel-ID/geometry duplicates and blocks unresolved positive-area cross-source overlaps or differing geometry with the same parcel ID. Multiple uncertain statewide sources or unassigned polygons that could overlap are held fail-closed. An exact PID+geometry duplicate is accounted, not silently lost. Full source bytes remain retained. The county report lists held sources and gaps.
+- Never describe a completed public service as full county coverage, even when all source IDs are rendered. Every represented county remains "represented-not-proven-complete" until independent coverage evidence is established. Partial counties and any failed sources are expressly identified in the manifest; no production promotion is performed.
+
+## Controls
+
+Use the existing launcher; installation only updates the worker, its source catalog, inventory, documentation, and tests.
+
+```bash
+bash ~/AEM/local/parcel-worker.sh --check-config
+bash ~/AEM/local/parcel-worker.sh --self-test
+bash ~/AEM/local/parcel-worker.sh --discover
+bash ~/AEM/local/parcel-worker.sh --discover --state ia
+bash ~/AEM/local/parcel-worker.sh --status
+```
+
+Discovery searches the public ArcGIS catalog once per county and writes resumable JSON candidate reports under the worker's `discovery/` directory. It does not enable sources or build tiles. The searches may return unrelated data, subsets, restricted datasets or stale sources. Verify publisher, data rights, extent, geometry, ID inventory and field mappings before enabling. This is not exhaustive: county portals, locally supplied vector data and manual requests may still be required. Only the first 30 catalog matches are stored per county; the report records the catalog total and next page marker. No purchases, account creation or restricted-source access are automated. Five consecutive discovery errors defer remaining searches to the next pass; known configured acquisitions can proceed.
+
+The normal worker queue performs county discovery, acquisition of enabled sources, conversion, verification and safe cleanup for one state before advancing to the next. A failed state retains its data and the next state is attempted; a storage pause stops the pass. Enabled sources are not expanded automatically from unverified catalog leads. The existing systemd service can run the entire queue without Codex. To run a deliberate single-state cycle:
+```bash
+bash ~/AEM/local/parcel-worker.sh --state in
+```
+
+## Build and verification
+
+The worker keeps raw acquisitions until machine verification succeeds. It uses compressed, independently validated normalized shards and disk-backed SQLite source-identity accounting, with one consolidated state archive. Original source record IDs are preserved as `source_id` and `source_uid`; numeric MVT IDs are sequential and unique for a build generation (not guaranteed stable across changed snapshots). Rebuilds are versioned in `builds/{state}/generations/`. Source-normalization caches are reusable across different state configurations if their inputs and rules match. The current verified candidate is `builds/{state}/{state}-parcels.mbtiles`. Earlier generated archives are hard-linked under `previous/` only on a verified replacement; obsolete converted data can be handled explicitly later. Logs, metadata, original source inventory/receipts, compressed normalized source caches (including nonspatial attributes), and the compact record-accounting ledger are retained. After verification succeeds for every enabled source, the worker binds an exact cleanup plan to the archive SHA256, checks the archive integrity and recorded tile/source counts again, preflights every planned file hash, and deletes only the consumed raw inputs and duplicate generated merged/validation intermediates. Verified cleanup resumes after interruption, including below the 25 GB processing reserve. No blanket deletion of unrelated, unused, incomplete, changed or unverified raw data is permitted.
+
+Tippecanoe: z12–16, layer parcels, no line simplification, full detail 14, no feature/tile limits, no tiny-polygon reduction. Minnesota begins at full detail 16 after the observed 108-ID gap. Other states retry once at detail 16 only if detail 14 is missing IDs with no extras. Gap IDs and counts are retained alongside the build ledger. No tolerance is applied: remaining missing IDs, extra IDs, or other integrity failures still block cleanup. Higher detail can increase tile size, CPU use and storage; a full-state retry is not guaranteed to recover every polygon. Six renderer threads, existing systemd CPU and RAM caps, 25 GB decimal disk reserve. [These settings are not performance benchmarks.]
+
+Every acquired source is identified by raw file hashes or a saved ID inventory. Completed ArcGIS pages are checked against that inventory, and fresh acquisitions recheck it at the end. A changed live source is held instead of building mixed pages. Unusable polygon geometries fail that source; null/empty geometries are counted. SQLite verifies unique source IDs and total accounting; at z16 every selected drawable tile ID must exist and no extra IDs may appear. All five zoom levels, polygon tile types, MBTiles integrity and archive SHA256 must pass before a local review archive is written. Do not apply Arizona's special 26-record exception as a blanket tolerance.
+
+The installer tests use temporary synthetic fixtures, including a real detail-16 render when the installed Tippecanoe executable and MVT decoder are available; the actual Mint dependency and renderer compatibility check runs through the existing launcher. Full acquisitions, rendering, map integration, search indexing, ownership joins and route querying still need actual local data and testing. A clean restart can reacquire Indiana and Minnesota when their raw inputs are missing, but there is no reason to delete valid raw inputs before verification. Unused input files and failed/incomplete acquisition snapshots remain for review. All newly found sources are provisional for local review, not authorized for production redistribution.
+
+## Reference sources
+
+- County codes: https://www2.census.gov/geo/docs/reference/codes2020/national_county2020.txt
+- County geometry: https://www2.census.gov/geo/tiger/TIGER2025/COUNTY/
+- Original statewide source URLs and newly researched county source URLs, attributions and coverage caveats are in the catalog. Iowa's historical services remain disabled; Scott County has an enabled local-review layer. Public descriptions were checked in service catalogs, not by executing full acquisitions in this environment.
