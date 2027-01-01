@@ -1,0 +1,19 @@
+[Unit]
+Description=AEM Midwest historic institutions local acquisition and build
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/ryan/AEM/local
+ExecStart=/bin/bash /home/ryan/AEM/local/institutions-worker.sh run
+TimeoutStartSec=infinity
+TimeoutStopSec=60
+KillMode=control-group
+CPUQuota=100%
+MemoryMax=2G
+MemorySwapMax=0
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+UMask=0077

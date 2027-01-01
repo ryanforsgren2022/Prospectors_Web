@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "theme": "midwest",
+  "dataset": "historic-institutions",
+  "discovery_group": "historicInstitutions",
+  "source_layer": "historic_institutions",
+  "scope": ["historic psychiatric institutions and asylums", "abandoned or historic jails and prisons"],
+  "states": {
+    "ia": {"name": "Iowa", "fips": "19", "wikidata": "Q1546"},
+    "il": {"name": "Illinois", "fips": "17", "wikidata": "Q1204"},
+    "in": {"name": "Indiana", "fips": "18", "wikidata": "Q1415"},
+    "ks": {"name": "Kansas", "fips": "20", "wikidata": "Q1558"},
+    "mi": {"name": "Michigan", "fips": "26", "wikidata": "Q1166"},
+    "mn": {"name": "Minnesota", "fips": "27", "wikidata": "Q1527"},
+    "mo": {"name": "Missouri", "fips": "29", "wikidata": "Q1581"},
+    "nd": {"name": "North Dakota", "fips": "38", "wikidata": "Q1207"},
+    "ne": {"name": "Nebraska", "fips": "31", "wikidata": "Q1553"},
+    "oh": {"name": "Ohio", "fips": "39", "wikidata": "Q1397"},
+    "sd": {"name": "South Dakota", "fips": "46", "wikidata": "Q1211"},
+    "wi": {"name": "Wisconsin", "fips": "55", "wikidata": "Q1537"}
+  },
+  "sources": {
+    "wikidata": {
+      "discovery_method": "wikipedia_categories",
+      "sparql_endpoint": "https://query.wikidata.org/sparql",
+      "entity_endpoint": "https://www.wikidata.org/w/api.php",
+      "license": "CC0-1.0",
+      "license_url": "https://www.wikidata.org/wiki/Wikidata:Licensing",
+      "discovery_streams": [
+        {"key": "psychiatric", "root_class": "Q210999", "family": "psychiatric_institution"},
+        {"key": "former-hospitals", "root_class": "Q64578911", "family": "psychiatric_institution", "english_pattern": "psychiatr|mental hospital|mental institution|asylum"},
+        {"key": "correctional", "root_class": "Q40357", "family": "correctional_institution"}
+      ],
+      "additional_items": {}
+    },
+    "wikipedia": {
+      "endpoint": "https://en.wikipedia.org/w/api.php",
+      "purpose": "candidate discovery from category membership and Wikidata IDs only; no article text or images",
+      "metadata_license": "CC-BY-SA-4.0",
+      "maximum_category_depth": 3,
+      "roots": [
+        {"title": "Psychiatric hospitals in {state}", "family": "psychiatric_institution"},
+        {"title": "Defunct hospitals in {state}", "family": "psychiatric_institution", "requires_psychiatric_text": true},
+        {"title": "Prisons in {state}", "family": "correctional_institution"},
+        {"title": "Defunct prisons in {state}", "family": "correctional_institution"},
+        {"title": "Jails in {state}", "family": "correctional_institution"}
+      ]
+    },
+    "boundaries": {
+      "endpoint": "https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/State_County/MapServer/0/query",
+      "license": "US-government-public-domain",
+      "purpose": "state attribution validation only; not a display layer"
+    }
+  },
+  "acquisition": {
+    "page_size": 200,
+    "entity_batch_size": 25,
+    "request_timeout_seconds": 45,
+    "attempts": 3,
+    "request_interval_seconds": 1,
+    "maximum_response_bytes": 67108864,
+    "reserve_free_bytes": 25000000000,
+    "user_agent": "AEM-local-institutions-worker/1.0 (American Exploration Maps; non-commercial local acquisition)"
+  },
+  "build": {
+    "format": "mbtiles",
+    "geometry": "Point",
+    "minzoom": 6,
+    "maxzoom": 16,
+    "full_detail": 14,
+    "threads": 1,
+    "drop_features": false,
+    "cluster": false,
+    "preserve_source_fields": true,
+    "validate_every_maxzoom_feature_id": true
+  },
+  "review_policy": {
+    "all_inclusions_require_explicit_record_review": true,
+    "current_facilities_require_explicit_current_approval": true,
+    "unknown_current_status_blocks_inclusion": true,
+    "historical_age_cutoff": null,
+    "abandonment_inferred_from_closure": false,
+    "coverage_claim": "discovery candidates only; not an exhaustive institution inventory"
+  }
+}

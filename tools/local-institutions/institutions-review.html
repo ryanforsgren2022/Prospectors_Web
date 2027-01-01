@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AEM · Historic Institutions review</title>
+<style>
+body{font:16px/1.5 system-ui,sans-serif;color:#223027;background:#f5f4ef;margin:auto;max-width:1100px;padding:28px}h1{margin:0}header{border-bottom:2px solid #54684d;padding-bottom:20px}input,select,textarea,button{font:inherit;padding:8px;border:1px solid #9caa9a;border-radius:4px}input[type=search]{width:100%;box-sizing:border-box;margin:20px 0}article{background:white;border:1px solid #cdd3c8;margin:14px 0;padding:18px;border-radius:6px}h2{font-size:20px;margin:0 0 8px}p{margin:8px 0}.meta{color:#53604f;font-size:14px}.held{border-left:5px solid #a45a2b}label{display:block;margin:12px 0}label input:not([type=checkbox]),textarea{display:block;box-sizing:border-box;width:100%;margin-top:4px}a{color:#285a42}button{background:#284f39;color:white;cursor:pointer}button:disabled{opacity:.5;cursor:default}.command{font:13px/1.5 monospace;min-height:115px}.current{background:#fff3d8;padding:10px}summary{cursor:pointer}details{margin-top:12px}.facts{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}#empty{padding:20px}small{display:block}
+</style>
+<header><p class="meta">AMERICAN EXPLORATION MAPS · MIDWEST</p><h1>Historic Institutions · <span id="state"></span></h1>
+<p>Review psychiatric institutions, asylums, historic jails and prisons. Discovery matches are unverified. A closure date alone does not establish abandonment.</p>
+<p><strong>Current facilities require your explicit individual approval.</strong> No decision on this page changes the data until you run the generated local command and rebuild.</p><p id="counts" class="meta"></p></header>
+<input id="filter" type="search" placeholder="Filter by name, type or issue" aria-label="Filter institutions">
+<main id="records"></main><p id="empty" hidden>No matching records.</p>
+<script>
+'use strict';
+const data=__AEM_REVIEW_DATA__;
+document.querySelector('#state').textContent=data.state.toUpperCase();
+document.querySelector('#counts').textContent=`${data.rows.length} source records. Source revisions, coordinate issues and historical references are retained for each record.`;
+const $=(tag,text,parent)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(parent)parent.append(node);return node};
+const field=(parent,label,type='text')=>{const wrap=$('label',label,parent);const input=$(type==='textarea'?'textarea':'input',undefined,wrap);if(type!=='textarea')input.type=type;return input};
+const choice=(parent,label,items)=>{const wrap=$('label',label,parent);const select=$('select',undefined,wrap);for(const [value,text]of items){const option=$('option',text,select);option.value=value}return select};
+const quote=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
+const articles=[];
+for(const row of data.rows){
+ const article=$('article',undefined,document.querySelector('#records'));if(row.issues.length)article.className='held';
+ articles.push([article,JSON.stringify(row).toLowerCase()]);
+ $('h2',row.name||row.qid,article);$('p',`${row.qid} · ${row.families.join(', ')} · ${row.review?.decision||'unreviewed'}${row.review_stale?' · prior review is stale':''}`,article).className='meta';
+ if(row.description)$('p',row.description,article);
+ const link=$('a','Open source record',article);link.href=row.source_url;link.target='_blank';link.rel='noreferrer';
+ if(row.geometry)$('p',`Coordinates: ${row.geometry.coordinates.join(', ')}`,article).className='meta';
+ if(row.issues.length)$('p','Held: '+row.issues.join(', '),article);
+ const facts=$('details',undefined,article);$('summary','Historical facts and provenance',facts);
+ $('pre',JSON.stringify({aliases:row.aliases,inception:row.inception,dissolution_or_demolition:row.dissolution_or_demolition,heritage_designations:row.heritage_designations,reference_urls:row.reference_urls,source_revision:row.source_revision,record_sha256:row.record_sha256},null,2),facts).className='facts';
+ const decision=choice(article,'Decision',[['','Choose a decision'],['include','Include after reviewing historical evidence'],['exclude','Exclude this record']]);
+ const types=row.families[0]==='psychiatric_institution'?[['psychiatric_institution','Psychiatric institution'],['asylum','Asylum']]:[['jail','Jail'],['prison','Prison']];
+ const category=choice(article,'Feature type',types);
+ const status=choice(article,'Reviewed site status',[['','Unknown — cannot include'],['closed','Closed'],['abandoned','Abandoned — independently established'],['repurposed','Repurposed'],['demolished','Demolished'],['current','Current facility']]);
+ const approveWrap=$('label',undefined,article);approveWrap.className='current';const current=$('input',undefined,approveWrap);current.type='checkbox';approveWrap.append(document.createTextNode(' I explicitly approve this current facility for inclusion.'));
+ const evidence=field(article,'Historical evidence URL','url');const note=field(article,'Your review note','textarea');
+ const generate=$('button','Generate local review command',article);const error=$('p','',article);error.setAttribute('role','status');
+ const output=field(article,'Command to run in Terminal','textarea');output.className='command';output.readOnly=true;
+ generate.addEventListener('click',()=>{error.textContent='';output.value='';
+  if(!decision.value||!note.value.trim()){error.textContent='Choose a decision and enter your review note.';return}
+  if(decision.value==='include'){
+   if(row.issues.length){error.textContent='Resolve held identity/coordinate issues in the source and reacquire before inclusion.';return}
+   let url;try{url=new URL(evidence.value)}catch{error.textContent='Enter an HTTPS historical evidence URL.';return}
+   if(url.protocol!=='https:'||!status.value){error.textContent='An HTTPS historical evidence URL and reviewed site status are required.';return}
+   if(status.value==='current'&&!current.checked){error.textContent='Explicitly approve this current facility before including it.';return}
+  }
+  const args=['bash','/home/ryan/AEM/local/institutions-worker.sh','review','--state',data.state,'--id',row.qid,'--record-sha256',row.record_sha256,'--decision',decision.value,'--reviewer','Ryan','--note',note.value.trim()];
+  if(decision.value==='include'){args.push('--category',category.value,'--site-status',status.value,'--evidence-url',evidence.value);if(status.value==='current')args.push('--allow-current')}
+  output.value=args.map(quote).join(' ');error.textContent='Run this command, then run the worker’s build command for this state. This is a data review, not approval to publish.';
+ });
+}
+document.querySelector('#filter').addEventListener('input',event=>{let visible=0;for(const[article,text]of articles){article.hidden=!text.includes(event.target.value.toLowerCase());if(!article.hidden)visible++}document.querySelector('#empty').hidden=visible>0});
+document.querySelector('#empty').hidden=articles.length>0;
+</script>
+</html>
