@@ -23,11 +23,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 CODE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 UUID = '659a5ffc-7124-4da1-b7ab-873c8e97c14c'
 MOUNT = Path('/media/ryan') / UUID
-WORK = MOUNT / 'AEM/local/state/acquisition/institutions-worker'
+WORK = MOUNT / 'AEM/local/state/acquisition/historic-institutions'
+LEGACY_WORK = MOUNT / 'AEM/local/state/acquisition/institutions-worker'
+DATA = MOUNT / 'AEM/historic-institutions'
+LAYER_NAME = 'Historic Institutions'
 LOCAL = Path(__file__).resolve().parent
 STATE_CODES = ('ia', 'il', 'in', 'ks', 'mi', 'mn', 'mo', 'nd', 'ne', 'oh', 'sd', 'wi')
 CATEGORIES = ('psychiatric_institution', 'asylum', 'jail', 'prison')
@@ -92,11 +95,12 @@ def storage(config, reserve=True):
     if UUID not in mounts:
         raise Paused('Second SSD UUID does not match; worker stopped')
     # No alternate output root can silently redirect processing to the main SSD.
-    parent = WORK
-    while not parent.exists():
-        parent = parent.parent
-    if parent.resolve().stat().st_dev != MOUNT.stat().st_dev or not parent.resolve().is_relative_to(MOUNT.resolve()):
-        raise Paused('Worker directory is not on the second SSD')
+    for root in (WORK, DATA):
+        parent = root
+        while not parent.exists():
+            parent = parent.parent
+        if parent.resolve().stat().st_dev != MOUNT.stat().st_dev or not parent.resolve().is_relative_to(MOUNT.resolve()):
+            raise Paused('Processing and dataset directories must be on the second SSD')
     free = shutil.disk_usage(MOUNT).free
     if free < 15_000_000_000:
         print('WARNING: second SSD has less than 15 GB available', file=sys.stderr, flush=True)
@@ -640,6 +644,10 @@ def validate_tiles(path, expected, config):
         if db.execute('PRAGMA integrity_check').fetchone() != ('ok',):
             raise ValueError('MBTiles integrity check failed')
         meta = dict(db.execute('SELECT name,value FROM metadata'))
+        if (meta.get('name') != LAYER_NAME or meta.get('aem_dataset') != 'historic-institutions' or
+                meta.get('aem_theme') != 'midwest' or
+                any(item['properties']['state'] != meta.get('aem_state') for item in expected)):
+            raise ValueError('Embedded dataset name, theme or state does not match Historic Institutions')
         layers = json.loads(meta['json'])['vector_layers']
         if [item['id'] for item in layers] != [config['source_layer']]:
             raise ValueError('MVT source-layer identifier mismatch')
@@ -676,14 +684,131 @@ def render(items, archive, config):
     b = config['build']
     input_path = archive.with_suffix('.geojson')
     write_json(input_path, dict(type='FeatureCollection', features=items))
-    args = [str(LOCAL / 'bin/tippecanoe'), '-o', str(archive), '-l', config['source_layer'],
+    args = [str(LOCAL / 'bin/tippecanoe'), '-o', str(archive), '-l', config['source_layer'], '-n', LAYER_NAME,
         '-Z', str(b['minzoom']), '-z', str(b['maxzoom']), '--full-detail=' + str(b['full_detail']),
         '--no-feature-limit', '--no-tile-size-limit', '--no-tiny-polygon-reduction',
         '--no-line-simplification', '--drop-rate=1', '-t', str(WORK / 'tmp'), str(input_path)]
     command(args, config, archive.with_suffix('.log'))
+    with sqlite3.connect(archive) as db:
+        for key, value in {'aem_dataset': config['dataset'], 'aem_theme': 'midwest',
+                           'aem_state': items[0]['properties']['state']}.items():
+            db.execute('DELETE FROM metadata WHERE name=?', (key,))
+            db.execute('INSERT INTO metadata(name,value) VALUES (?,?)', (key, value))
     checks = validate_tiles(archive, items, config)
     return dict(archive=archive.name, sha256=file_hash(archive), bytes=archive.stat().st_size,
                 features=len(items), validation=checks, renderer_arguments=args)
+
+
+def layer_contract(code, config):
+    guard(config)
+    state_root = DATA / code
+    if DATA.is_symlink() or state_root.is_symlink():
+        raise ValueError('Dataset roots must be actual directories, not canonical aliases')
+    state_root.mkdir(parents=True, exist_ok=True)
+    write_json(state_root / f'{code}-{config["dataset"]}.layer.json', dict(
+        display_name=LAYER_NAME, dataset=config['dataset'], theme='midwest', state=code,
+        discovery_group=config['discovery_group'], source_layer=config['source_layer'],
+        tiles_directory=str(state_root / 'tiles')))
+    return state_root
+
+
+def export_build(code, directory, config):
+    """Install real, verified files under AEM/<layer>/<state>/tiles, preserving prior files."""
+    manifest = verify_build(directory, config)
+    state_root = layer_contract(code, config)
+    target = state_root / 'tiles'
+    if target.is_symlink() or (target.exists() and not target.is_dir()):
+        raise ValueError('Refusing to replace an occupied or aliased tiles path')
+    prefix = f'{code}-{config["dataset"]}'
+    staging = Path(tempfile.mkdtemp(prefix='.tiles-', dir=state_root))
+    files = {}
+    for kind, suffix in [('reviewed', ''), ('candidates', '-candidates')]:
+        pairs = [(directory / f'{kind}.geojson', staging / f'{prefix}{suffix}.geojson')]
+        archive = manifest['outputs'][kind].get('archive')
+        if archive:
+            pairs.append((directory / archive, staging / archive))
+        for src, dst in pairs:
+            guard(config)
+            shutil.copy2(src, dst)
+            if dst.is_symlink() or file_hash(src) != file_hash(dst):
+                raise ValueError('Dataset export copy/checksum failure')
+            files[dst.name] = file_hash(dst)
+    export = {key: manifest[key] for key in ['dataset', 'display_name', 'theme', 'state',
+        'discovery_group', 'source_layer', 'minzoom', 'maxzoom', 'generation', 'source_records',
+        'accounting', 'coverage', 'current_facilities_policy']}
+    export.update(files=files, source_build_manifest=str(directory / 'manifest.json'))
+    write_json(staging / f'{prefix}.manifest.json', export)
+    previous = None
+    if target.exists():
+        previous = state_root / 'history' / dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') / 'tiles'
+        previous.parent.mkdir(parents=True)
+        target.rename(previous)
+    try:
+        staging.rename(target)
+    except BaseException:
+        if previous and not target.exists():
+            previous.rename(target)
+        raise
+    verify_export(code, config)
+    return target
+
+
+def verify_export(code, config):
+    target = DATA / code / 'tiles'
+    prefix = f'{code}-{config["dataset"]}'
+    manifest_path = target / f'{prefix}.manifest.json'
+    manifest = read_json(manifest_path)
+    if (DATA.is_symlink() or (DATA / code).is_symlink() or target.is_symlink() or
+            manifest['dataset'] != 'historic-institutions' or manifest['display_name'] != LAYER_NAME or
+            manifest['state'] != code or manifest['source_layer'] != 'historic_institutions'):
+        raise ValueError('Dataset identity or physical directory layout mismatch')
+    names = set(manifest['files']) | {manifest_path.name}
+    if {p.name for p in target.iterdir()} != names:
+        raise ValueError('Unexpected or stale exported dataset file')
+    for name, digest in manifest['files'].items():
+        path = target / name
+        if not name.startswith(prefix) or '/' in name or 'worker' in name or path.is_symlink() or file_hash(path) != digest:
+            raise ValueError('Exported dataset naming, file type or checksum mismatch')
+        if name.endswith('.mbtiles'):
+            features = read_json(path.with_suffix('.geojson'))['features']
+            validate_tiles(path, features, config)
+    return manifest
+
+
+def migrate_layout(config):
+    """Local-only physical workspace rename; compatibility path preserves old receipts."""
+    if LEGACY_WORK.exists() and not LEGACY_WORK.is_symlink():
+        if WORK.exists():
+            if {p.name for p in WORK.iterdir()} <= {'tests', 'tmp'}:
+                preserved = WORK.with_name(WORK.name + '-preflight-' + dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%S%fZ'))
+                WORK.rename(preserved)
+            else:
+                raise ValueError('Both workspace directories contain data; refusing to merge or overwrite')
+        with (LEGACY_WORK / 'worker.lock').open('a') as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError('Stop the legacy worker before migration')
+            # Same-SSD rename preserves all bytes and source receipts without reacquisition.
+            LEGACY_WORK.rename(WORK)
+            LEGACY_WORK.symlink_to(os.path.relpath(WORK, LEGACY_WORK.parent), target_is_directory=True)
+    WORK.mkdir(parents=True, exist_ok=True)
+    (WORK / 'tmp').mkdir(exist_ok=True)
+    with (WORK / 'worker.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        results = {}
+        for code in STATE_CODES:
+            layer_contract(code, config)
+            source = WORK / 'sources' / code / 'current'
+            if source.is_symlink():
+                build(code, config)
+                results[code] = 'rebuilt-and-exported'
+            else:
+                (DATA / code / 'tiles').mkdir(exist_ok=True)
+                results[code] = 'source-incomplete; no dataset fabricated'
+        write_json(WORK / 'layout-migration.json', dict(updated=now(), display_name=LAYER_NAME,
+            dataset='historic-institutions', states=results, legacy_files_preserved=True))
+        print(json.dumps(results), flush=True)
 
 
 def build(code, config):
@@ -702,6 +827,7 @@ def build(code, config):
     directory = root / generation
     if (directory / 'manifest.json').exists():
         verify_build(directory, config)
+        export_build(code, directory, config)
         atomic_link(directory, root / 'current')
         status(code, 'ready-for-review', manifest=str(directory / 'manifest.json'), reused=True)
         return directory
@@ -742,7 +868,7 @@ def build(code, config):
         'candidates': render(candidates, directory / (prefix + '-candidates.mbtiles'), config)}
     write_json(directory / 'reviewed.geojson', dict(type='FeatureCollection', features=included))
     write_json(directory / 'candidates.geojson', dict(type='FeatureCollection', features=candidates))
-    manifest = dict(schema_version=1, worker_version=VERSION, state=code, theme='midwest',
+    manifest = dict(schema_version=1, worker_version=VERSION, display_name=LAYER_NAME, state=code, theme='midwest',
         dataset=config['dataset'], discovery_group=config['discovery_group'], source_layer=config['source_layer'],
         geometry='Point', minzoom=config['build']['minzoom'], maxzoom=config['build']['maxzoom'],
         generation=generation, created=now(), inputs=inputs, source_snapshot=str(source),
@@ -753,6 +879,7 @@ def build(code, config):
         files={str(p.relative_to(directory)): file_hash(p) for p in sorted(directory.iterdir()) if p.is_file()})
     write_json(directory / 'manifest.json', manifest)
     verify_build(directory, config)
+    export_build(code, directory, config)
     atomic_link(directory, root / 'current')
     status(code, 'ready-for-review', manifest=str(directory / 'manifest.json'),
            source_records=len(rows), accounting=dict(accounting))
@@ -831,7 +958,7 @@ def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--config', type=Path, default=LOCAL / 'institutions-sources.json')
     sub = p.add_subparsers(dest='action', required=True)
-    for action in ['run', 'acquire', 'build', 'verify', 'status', 'review']:
+    for action in ['run', 'acquire', 'build', 'verify', 'status', 'review', 'migrate-layout']:
         command = sub.add_parser(action)
         command.add_argument('--state', nargs='+', choices=STATE_CODES, default=list(STATE_CODES))
         if action in ('run', 'acquire'):
@@ -853,6 +980,9 @@ def main(argv=None):
     args = parser().parse_args(argv)
     config = config_load(args.config)
     storage(config, reserve=args.action != 'status')
+    if args.action == 'migrate-layout':
+        migrate_layout(config)
+        return 0
     if args.action == 'status':
         for code in args.state:
             path = WORK / 'status' / f'{code}.json'
@@ -881,6 +1011,7 @@ def main(argv=None):
                 elif args.action == 'verify':
                     directory = (WORK / 'builds' / code / 'current').resolve(strict=True)
                     result = verify_build(directory, config)
+                    verify_export(code, config)
                     print(code, 'verified', json.dumps(result['accounting']), flush=True)
             except Paused:
                 status(code, 'paused', previous_build_preserved=True)

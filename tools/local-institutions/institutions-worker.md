@@ -23,7 +23,7 @@ production configuration, push GitHub or deploy.
 | Retention | Native entity JSON, original coordinates, all source claims and references retained |
 | Verification | SQLite integrity, all payloads decoded, layer and zoom checks, exact maximum-zoom ID accounting |
 
-The group is a worker identifier reserved for later map integration. The live map
+The group is a dataset identifier reserved for later map integration. The live map
 does not yet discover this group. Client display thresholds, label rules and icons
 have not been changed by this worker.
 
@@ -33,10 +33,23 @@ state FIPS codes from this file; all build rules remain uniform.
 
 ## Storage and dependencies
 
-All raw inputs, temporary files, builds, review files, test fixtures and source
-receipts are under:
+Raw inputs, temporary files, retained build generations, review files, test fixtures
+and source receipts are under:
 
-`/media/ryan/659a5ffc-7124-4da1-b7ab-873c8e97c14c/AEM/local/state/acquisition/institutions-worker/`
+`/media/ryan/659a5ffc-7124-4da1-b7ab-873c8e97c14c/AEM/local/state/acquisition/historic-institutions/`
+
+The dataset is **Historic Institutions**, with real exported files at:
+
+`/media/ryan/659a5ffc-7124-4da1-b7ab-873c8e97c14c/AEM/historic-institutions/<state>/tiles/<state>-historic-institutions.mbtiles`
+
+Each of the twelve state directories has a `<state>-historic-institutions.layer.json`
+identity contract. Tile directories and exported files are actual directories and
+regular file copies, not canonical symlink aliases. Exports use the same names in
+all twelve states; unreviewed files append `-candidates`. Embedded MBTiles `name`
+is `Historic Institutions`, with `aem_dataset=historic-institutions`,
+`aem_theme=midwest`, and the matching `aem_state`. MVT source-layer remains
+`historic_institutions`. Verified exports have a named manifest and checksums.
+Prior exports are retained under the state's `history/` directory.
 
 The worker checks the mounted UUID, write access and actual filesystem before
 processing. It pauses below 25 GB free and emits a warning below 15 GB. An absent
@@ -95,6 +108,7 @@ Other operations:
 
 ```bash
 bash ~/AEM/local/institutions-worker.sh status
+bash ~/AEM/local/institutions-worker.sh migrate-layout
 bash ~/AEM/local/institutions-worker.sh acquire --state ia
 bash ~/AEM/local/institutions-worker.sh build --state ia
 bash ~/AEM/local/institutions-worker.sh verify --state ia
@@ -217,3 +231,22 @@ The installed `aem-institutions.service` is running the twelve-state acquisition
 queue. Per-state status and current manifests, rather than this initial note,
 are the authoritative record of later queue completion or failures. The worker
 is local-only and has not been pushed or deployed.
+
+## Naming correction, January 1, 2027
+
+Version 1.1.0 applies the Historic Institutions identity to physical exports and
+embedded metadata for every Midwest state. `migrate-layout` is an offline local
+worker operation: it physically renames the old processing workspace, retains a
+legacy compatibility path for historical receipts, rebuilds verified retained
+snapshots, and exports actual files into the layer/state/tiles structure above.
+It preserves existing source bytes, review rules and old build generations.
+It does not reacquire missing sources, approve facilities, push GitHub or deploy.
+The compatibility path is not the dataset location; the new exported dataset
+files and directories are real and contain no worker component in their names.
+States without a verified source snapshot retain empty tile directories and their
+common identity contract; no missing dataset is fabricated.
+
+The updated suite has 17 tests, including every state's identity contract, real
+export files, embedded metadata validation, physical workspace migration, byte
+preservation and the current-facility approval gate. The naming correction needs
+fresh approval before its revised code is pushed.

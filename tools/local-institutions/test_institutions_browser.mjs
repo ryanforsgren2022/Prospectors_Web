@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 import {gunzipSync} from 'node:zlib';
 
 const local=dirname(fileURLToPath(import.meta.url));
-const root='/media/ryan/659a5ffc-7124-4da1-b7ab-873c8e97c14c/AEM/local/state/acquisition/institutions-worker';
+const root='/media/ryan/659a5ffc-7124-4da1-b7ab-873c8e97c14c/AEM/local/state/acquisition/historic-institutions';
 // The worker performs the drive guard before this test creates browser files.
 execFileSync('bash',[join(local,'institutions-worker.sh'),'status','--state','ia']);
 const out=join(root,'tests/browser');mkdirSync(out,{recursive:true});
@@ -18,7 +18,7 @@ const build=join(root,'builds/ia/current');
 const manifest=JSON.parse(readFileSync(join(build,'manifest.json'),'utf8'));
 const features=JSON.parse(readFileSync(join(build,'candidates.geojson'),'utf8')).features;
 assert(features.length>0,'Iowa pilot must contain real drawable candidates');
-const archive=join(build,manifest.outputs.candidates.archive);
+const archive='/media/ryan/659a5ffc-7124-4da1-b7ab-873c8e97c14c/AEM/historic-institutions/ia/tiles/ia-historic-institutions-candidates.mbtiles';
 const records=JSON.parse(execFileSync('/usr/bin/python3',['-c',
  'import sqlite3,json,base64,sys; db=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); print(json.dumps([[z,x,(1<<z)-1-y,base64.b64encode(b).decode()] for z,x,y,b in db.execute("SELECT zoom_level,tile_column,tile_row,tile_data FROM tiles")]))',archive],{encoding:'utf8',maxBuffer:32*1024*1024}));
 const tiles=new Map(records.map(([z,x,y,body])=>[`${z}/${x}/${y}`,Buffer.from(body,'base64')]));

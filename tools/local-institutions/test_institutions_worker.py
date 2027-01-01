@@ -31,6 +31,8 @@ class WorkerTests(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(dir=self.base))
         self.work_patch = patch.object(W, 'WORK', self.root)
         self.work_patch.start()
+        self.data_patch = patch.object(W, 'DATA', self.root / 'AEM/historic-institutions')
+        self.data_patch.start()
         (self.root / 'tmp').mkdir()
         self.original_tempdir = tempfile.tempdir
         tempfile.tempdir = str(self.root / 'tmp')
@@ -43,6 +45,7 @@ class WorkerTests(unittest.TestCase):
     def tearDown(self):
         tempfile.tempdir = self.original_tempdir
         self.work_patch.stop()
+        self.data_patch.stop()
         shutil.rmtree(self.root)
 
     def record(self, entity=None, families=None):
@@ -231,6 +234,49 @@ class WorkerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'reviewed record changed'):
             W.record_review(args, self.config)
         self.assertFalse((self.root / 'reviews/ia.json').exists())
+
+    def test_all_twelve_state_contracts_use_historic_institutions_identity(self):
+        for code in W.STATE_CODES:
+            root = W.layer_contract(code, self.config)
+            self.assertEqual(root, W.DATA / code)
+            self.assertFalse(root.is_symlink())
+            contract = W.read_json(root / f'{code}-historic-institutions.layer.json')
+            self.assertEqual(contract['display_name'], 'Historic Institutions')
+            self.assertEqual(contract['dataset'], 'historic-institutions')
+            self.assertEqual(contract['source_layer'], 'historic_institutions')
+            self.assertNotIn('worker', contract['tiles_directory'])
+
+    def test_export_is_real_named_data_and_detects_embedded_wrong_identity(self):
+        self.snapshot()
+        W.build('ia', self.config)
+        export = W.verify_export('ia', self.config)
+        tiles = W.DATA / 'ia/tiles'
+        archive = tiles / 'ia-historic-institutions-candidates.mbtiles'
+        self.assertFalse(tiles.is_symlink())
+        self.assertFalse(archive.is_symlink())
+        self.assertTrue(archive.is_file())
+        self.assertEqual(export['display_name'], 'Historic Institutions')
+        with sqlite3.connect(archive) as db:
+            self.assertEqual(dict(db.execute('SELECT name,value FROM metadata'))['name'], 'Historic Institutions')
+            db.execute("UPDATE metadata SET value='institutions-worker' WHERE name='name'")
+        with self.assertRaises(ValueError):
+            W.verify_export('ia', self.config)
+
+    def test_layout_migration_preserves_bytes_and_creates_twelve_physical_state_roots(self):
+        legacy = self.root / 'legacy'
+        active = self.root / 'acquisition/historic-institutions'
+        legacy.mkdir()
+        active.parent.mkdir()
+        payload = b'original retained source bytes\n'
+        (legacy / 'retained-source.json').write_bytes(payload)
+        with patch.object(W, 'LEGACY_WORK', legacy), patch.object(W, 'WORK', active):
+            W.migrate_layout(self.config)
+            self.assertFalse(active.is_symlink())
+            self.assertEqual((active / 'retained-source.json').read_bytes(), payload)
+            self.assertEqual((legacy / 'retained-source.json').read_bytes(), payload)
+            for code in W.STATE_CODES:
+                self.assertTrue((W.DATA / code / 'tiles').is_dir())
+                self.assertFalse((W.DATA / code / 'tiles').is_symlink())
 
 
 if __name__ == '__main__':
