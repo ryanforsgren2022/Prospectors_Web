@@ -1997,6 +1997,16 @@ img.aem-control-icon { display: block; object-fit: contain; }
 
 .aem-map-menu:not([open]) > .aem-map-panel { display: none; }
 
+.aem-layer-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px; margin-bottom:8px; }
+.aem-layer-tabs [role="tab"] { min-height:42px; padding:6px 5px; border:1px solid var(--aem-panel-border); border-radius:8px; color:var(--aem-control-ink); background:rgba(18,50,37,.9); font-family:inherit; font-size:12px; font-weight:700; line-height:1.2; cursor:pointer; }
+.aem-layer-tabs [role="tab"][aria-selected="true"] { color:#0d1811; background:#8fd39c; border-color:#a6e5b1; }
+.aem-layer-tabs [role="tab"]:focus-visible { outline:2px solid #e6fff4; outline-offset:2px; }
+.aem-layer-tab-panel[hidden], #midwestLayersEmpty[hidden] { display:none; }
+.aem-layer-tab-panel > .hint:first-child { margin:4px 0 10px; }
+.aem-regional-layers { margin-top:10px; }
+.aem-regional-layers summary { color:var(--aem-control-ink); font-weight:700; cursor:pointer; }
+.aem-regional-layers .switch-row { margin-top:8px; }
+
 .aem-map-header .aem-map-panel {
   inset: calc(100% + 6px) max(6px, env(safe-area-inset-right)) auto auto;
   width: min(410px, calc(100% - 12px));
@@ -2131,6 +2141,11 @@ body:has(#trackSaveMenu:not([open])) {
 
 @media (min-width: 768px) and (max-height: 510px) and (hover: hover) and (pointer: fine) {
   .aem-map-shortcuts .aem-map-panel { right: max(6px, env(safe-area-inset-right)); }
+
+  #layersMenu > .aem-map-panel {
+    right: calc(217px + max(6px, env(safe-area-inset-right)) + 8px);
+    max-height: calc(100dvh - var(--aem-header-end) - var(--aem-dock-bottom) - 8px);
+  }
 }
 
 .aem-layer-hint {

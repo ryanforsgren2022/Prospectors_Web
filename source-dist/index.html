@@ -134,41 +134,33 @@
       <details id="layersMenu" class="aem-map-menu" data-map-panel>
         <summary class="aem-map-tile"><img class="aem-control-icon" src="./images/aem-original-layers-v1.png" alt=""><span>Layers</span></summary>
         <div class="aem-map-panel">
-          <details class="toolbar-menu">
-            <summary>Mining History</summary>
-            <div class="toolbar-menu__content">
-              <label class="switch-row mine-control-row"><span><img class="mine-control-icon" src="./images/historic-mine-pin.svg?v=2" alt="">Historic Mines &amp; Occurrences</span><input id="historicMines" type="checkbox"></label>
-              <p class="hint">Historic mine and occurrence records load for states in view. Tap a pin for source details.</p>
+          <div class="aem-layer-tabs" role="tablist" aria-label="Map themes">
+            <button id="layersProspectorsTab" type="button" role="tab" aria-controls="layersProspectorsPanel" aria-selected="true" tabindex="0">Prospectors</button>
+            <button id="layersMidwestTab" type="button" role="tab" aria-controls="layersMidwestPanel" aria-selected="false" tabindex="-1">Midwest</button>
+          </div>
+          <section id="layersProspectorsPanel" class="aem-layer-tab-panel" role="tabpanel" aria-labelledby="layersProspectorsTab">
+            <p class="hint">Prospectors layers for the 11 western states.</p>
+            <label class="switch-row mine-control-row"><span><img class="mine-control-icon" src="./images/historic-mine-pin.svg?v=2" alt="">Historic Mines &amp; Occurrences</span><input id="historicMines" type="checkbox"></label>
+            <label class="switch-row"><span>Private property parcels</span><input id="propertyParcels" type="checkbox"></label>
+            <label class="switch-row"><span>Mining withdrawals</span><input id="miningWithdrawals" type="checkbox"></label>
+            <label class="switch-row"><span>Mining claims — all non-closed statuses</span><input id="notClosedClaims" type="checkbox"></label>
+            <label class="switch-row"><span>PLSS townships</span><input id="plssTownships" type="checkbox"></label>
+            <label class="switch-row"><span>PLSS sections &amp; survey details</span><input id="plssSections" type="checkbox"></label>
+          </section>
+          <section id="layersMidwestPanel" class="aem-layer-tab-panel" role="tabpanel" aria-labelledby="layersMidwestTab" hidden>
+            <p id="midwestLayersEmpty" class="hint">No Midwest layers are published yet.</p>
+          </section>
+          <section id="layersSharedPanel" aria-label="Shared layers">
+            <label class="switch-row"><span>Surface Management</span><input id="surfaceManagement" type="checkbox"></label>
+            <div id="surfaceLegend" class="surface-legend" hidden>
+              <span><i class="blm"></i>BLM</span><span><i class="usfs"></i>USFS</span>
+              <span><i class="state"></i>State</span><span><i class="private"></i>Private</span>
             </div>
-          </details>
-          <details class="toolbar-menu">
-            <summary>Explore</summary>
-            <div class="toolbar-menu__content">
-              <label class="switch-row"><span>Surface Management</span><input id="surfaceManagement" type="checkbox"></label>
-              <label class="switch-row"><span>Private property parcels</span><input id="propertyParcels" type="checkbox"></label>
-              <label class="switch-row"><span>Mining withdrawals</span><input id="miningWithdrawals" type="checkbox"></label>
-              <label class="switch-row"><span>Mining claims — all non-closed statuses</span><input id="notClosedClaims" type="checkbox"></label>
-              <div id="surfaceLegend" class="surface-legend" hidden>
-                <span><i class="blm"></i>BLM</span><span><i class="usfs"></i>USFS</span>
-                <span><i class="state"></i>State</span><span><i class="private"></i>Private</span>
-              </div>
-            </div>
-          </details>
-          <details class="toolbar-menu">
-            <summary>Reference</summary>
-            <div class="toolbar-menu__content">
-              <label class="switch-row"><span>PLSS townships</span><input id="plssTownships" type="checkbox"></label>
-              <label class="switch-row"><span>PLSS sections &amp; survey details</span><input id="plssSections" type="checkbox"></label>
-            </div>
-          </details>
-
-          <details class="toolbar-menu">
-            <summary><img class="aem-settings-icon" src="./images/aem-original-roads-v1.png" alt="">Roads</summary>
-            <div class="toolbar-menu__content">
-              <p class="hint">Road detail adjusts with zoom.</p>
-            </div>
-          </details>
-          <div id="aemDynamicLayers"></div>
+            <details class="toolbar-menu">
+              <summary><img class="aem-settings-icon" src="./images/aem-original-roads-v1.png" alt="">Roads</summary>
+              <div class="toolbar-menu__content"><p class="hint">Road detail adjusts with zoom.</p></div>
+            </details>
+          </section>
         </div>
       </details>
       <details id="savedLocationsGroup" class="aem-map-menu" data-map-panel>

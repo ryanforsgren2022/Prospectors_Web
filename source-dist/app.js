@@ -3665,6 +3665,30 @@ const layerToggleHandlers = Object.freeze({
   plssSections: (visible) => setPlssVisible('sections', visible)
 });
 
+const layerTabs = [...document.querySelectorAll('#layersMenu [role="tab"]')];
+function selectLayerTab(selected, focus = false) {
+  for (const tab of layerTabs) {
+    const active = tab === selected;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+  }
+  if (focus) selected.focus();
+  updateLayerHints();
+}
+for (const [index, tab] of layerTabs.entries()) {
+  tab.addEventListener('click', () => selectLayerTab(tab));
+  tab.addEventListener('keydown', event => {
+    const next = event.key === 'ArrowRight' ? index + 1
+      : event.key === 'ArrowLeft' ? index - 1
+      : event.key === 'Home' ? 0
+      : event.key === 'End' ? layerTabs.length - 1 : null;
+    if (next === null) return;
+    event.preventDefault();
+    selectLayerTab(layerTabs[(next + layerTabs.length) % layerTabs.length], true);
+  });
+}
+
 Object.entries(layerToggleHandlers).forEach(([id, handler]) => {
   const element = document.querySelector(`#${id}`);
 
@@ -3747,6 +3771,7 @@ function updateLayerHints() {
     hint.disabled = !action;
   }
 }
+selectLayerTab(document.getElementById(isMidwestMap ? 'layersMidwestTab' : 'layersProspectorsTab'));
 map.on('moveend', updateLayerHints);
 document.querySelector('#layersMenu').addEventListener('toggle', updateLayerHints);
 
@@ -3760,7 +3785,6 @@ map.on('error', (event) => console.warn('Map resource warning:', event.error?.me
 const aemVMRegistry = new Map();
 const aemVMHidden = new Set();
 
-let aemVMControls = null;
 
 const aemVMStyles = [
   {
@@ -3942,76 +3966,50 @@ function syncDynamicVMMapLayers() {
   }
 }
 
+function updateMidwestLayersEmpty() {
+  document.querySelector('#midwestLayersEmpty').hidden = [...aemVMRegistry].some(
+    ([code, state]) => !WESTERN_PROSPECTOR_STATES.has(code) && state.autoLayers.length);
+}
+
 function aemVMRenderControls() {
-  const entries = [];
-
+  for (const wrapper of document.querySelectorAll('#layersMenu .aem-regional-layers')) wrapper.remove();
+  const controls = new Map();
   for (const [code, state] of aemVMRegistry) {
+    // Keep published controls in their own theme, using the same renderer for every state.
+    const panelId = !WESTERN_PROSPECTOR_STATES.has(code)
+      ? 'layersMidwestPanel' : 'layersProspectorsPanel';
     for (const item of state.autoLayers) {
-      entries.push([code, item]);
-    }
-  }
-
-  if (!entries.length) {
-    if (aemVMControls) {
-      aemVMControls.replaceChildren();
-    }
-    return;
-  }
-
-  if (!aemVMControls) {
-    const wrapper = document.createElement('div');
-
-    wrapper.className = 'maplibregl-ctrl';
-    wrapper.style.cssText =
-      'background:#fff;color:#222;padding:8px;' +
-      'max-height:260px;max-width:230px;' +
-      'overflow:auto;border-radius:4px;' +
-      'box-shadow:0 1px 5px #0003;' +
-      'font:12px sans-serif';
-
-    const details = document.createElement('details');
-    const summary = document.createElement('summary');
-    const content = document.createElement('div');
-
-    summary.textContent = 'VM data layers';
-
-    details.append(summary, content);
-    wrapper.appendChild(details);
-
-    document.querySelector('#aemDynamicLayers').appendChild(wrapper);
-
-    aemVMControls = content;
-  }
-
-  aemVMControls.replaceChildren();
-
-  for (const [code, item] of entries) {
-    const key = code + '/' + item.id;
-    const label = document.createElement('label');
-    const checkbox = document.createElement('input');
-
-    label.style.cssText = 'display:block;padding:3px 0';
-    checkbox.type = 'checkbox';
-    checkbox.checked = !aemVMHidden.has(key);
-
-    checkbox.addEventListener('change', () => {
-      if (checkbox.checked) {
-        aemVMHidden.delete(key);
-      } else {
-        aemVMHidden.add(key);
+      if (!controls.has(panelId)) {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'aem-regional-layers';
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        const content = document.createElement('div');
+        summary.textContent = 'Published layers';
+        details.open = true;
+        details.append(summary, content);
+        wrapper.appendChild(details);
+        document.getElementById(panelId).appendChild(wrapper);
+        controls.set(panelId, content);
       }
-      syncDynamicVMMapLayers();
-    });
-
-    label.append(
-      checkbox,
-      document.createTextNode(
-        ` ${code.toUpperCase()} · ${item.name || item.sourceLayer}`
-      )
-    );
-
-    aemVMControls.appendChild(label);
+      const key = code + '/' + item.id;
+      const label = document.createElement('label');
+      const checkbox = document.createElement('input');
+      label.className = 'switch-row';
+      checkbox.type = 'checkbox';
+      checkbox.checked = !aemVMHidden.has(key);
+      checkbox.addEventListener('change', () => {
+        if (checkbox.checked) aemVMHidden.delete(key);
+        else aemVMHidden.add(key);
+        syncDynamicVMMapLayers();
+      });
+      const title = document.createElement('span');
+      title.textContent = `${code.toUpperCase()} · ${item.name || item.sourceLayer}`;
+      label.append(title, checkbox);
+      controls.get(panelId).appendChild(label);
+    }
   }
+  updateMidwestLayersEmpty();
 }
 
 async function refreshDynamicVMMapLayers(refresh = false) {
